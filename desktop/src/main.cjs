@@ -1536,11 +1536,8 @@ function initAutoUpdater() {
   // Don't install automatically on quit; let the user choose when to restart/install.
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.disableDifferentialDownload = true;
-  configurePrivatePkiUpdateVerification(autoUpdater, {
-    isPackaged: app.isPackaged,
-    platform: process.platform,
-    resourcesPath: process.resourcesPath,
-  });
+  // Unsigned open-source builds update directly from ZhaoXiangHeng/WeChatDataAnalysis Releases.
+  autoUpdater.verifyUpdateCodeSignature = async () => null;
 
   autoUpdater.on("download-progress", (progress) => {
     sendToRenderer("app:downloadProgress", progress);
