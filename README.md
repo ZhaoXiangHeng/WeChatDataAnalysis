@@ -112,113 +112,119 @@
 
 > Excel 格式生成 `.xlsx` 文件；聊天记录、朋友圈和收藏会将对应格式文件与必要资源一起打包为 ZIP。
 
-## 快速开始
+## 快速开始（从源码运行）
 
-### 1. 下载桌面安装包（推荐）
+> 当前分支已默认采用**纯 Python SQLCipher 4.0 + 增量 WAL 准实时读取**实现，无需下载外部闭源 WCDB 原生组件即可直接运行完整桌面版、后端 API 与命令行工具。
 
-1. 打开 Release 页面（最新版）：https://github.com/LifeArchiveProject/WeChatDataAnalysis/releases/latest
-2. Windows 下载以 `Setup.exe` 结尾的安装包；macOS 15+ 的 Apple Silicon Mac 下载对应版本的 `.dmg` 或 `.zip`
-3. 安装完成后启动 `WeChatDataAnalysis`
-
->
-> macOS 首次打开若提示来源限制，请在“系统设置 → 隐私与安全性”中确认来自本仓库的应用。图片密钥扫描还可能需要授予终端或应用辅助功能权限。
-
-### 2. 从源码运行（开发者）
-
-#### 2.1 克隆项目
+### 1. 克隆项目
 
 ```bash
-git clone https://github.com/LifeArchiveProject/WeChatDataAnalysis.git
+git clone https://github.com/ZhaoXiangHeng/WeChatDataAnalysis.git
 cd WeChatDataAnalysis
 ```
 
-#### 2.2 安装后端依赖
+### 2. 安装后端依赖
 
 ```bash
-# 使用uv (推荐)
+# 使用 uv (推荐)
 uv sync --no-editable
 ```
 
-#### 2.3 安装 WCDB 隔离运行时
-
-实时聊天读取需要 Electron 隔离进程。全新克隆或 `desktop/package-lock.json` 更新后必须同步桌面端依赖：
+### 3. 安装桌面端依赖
 
 ```bash
 cd desktop
+# Windows 国内网络若下载 Electron 二进制较慢，可先设置镜像：
+# PowerShell: $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
 npm ci
 cd ..
 ```
 
-#### 2.4 安装前端依赖
+### 4. 安装前端依赖
 
 ```bash
 cd frontend
 npm ci
+cd ..
 ```
 
-#### 2.5 启动服务
+### 5. 启动服务
 
-Windows x64 与 Apple Silicon macOS 都应直接启动完整桌面开发模式：
+#### 方式一：启动完整 Electron 桌面版（推荐）
 
 ```bash
-cd desktop
-npm run dev
+npm --prefix desktop run dev
 ```
 
-#### 启动后端API服务
+桌面版会自动拉起前端 Nuxt、后端 FastAPI 和 Electron 窗口：
+- 首次完成数据库解密后，密钥会自动保存在本地输出目录的 `account_keys.json` 中，后续启动无需重复获取；
+- 点击窗口右上角 `×` 时，可选择**最小化到托盘**或**直接退出**（支持记住选择）；最小化后可在 Windows 任务栏系统托盘图标上右键选择**显示**或**退出**。
+
+#### 方式二：分别启动后端 API 与前端开发服务器
+
 ```bash
-# 在项目根目录
+# 终端 1：在项目根目录启动后端 API
 uv run --no-sync main.py
+
+# 终端 2：启动前端开发服务器
+npm --prefix frontend run dev
 ```
 
-`main.py` 会在任何项目包导入前优先加入当前仓库的 `src`，并在启动日志中打印 `wechat_decrypt_tool` 的代码来源。开发运行时应指向当前仓库的 `src/wechat_decrypt_tool/__init__.py`，而不是 `.venv/Lib/site-packages` 中的旧副本。Windows 中文路径下不要改用 editable 安装；Python 3.11 可能按系统代码页读取 uv 生成的 UTF-8 `.pth`，导致解释器启动失败。
+`main.py` 会在任何项目包导入前优先加入当前仓库的 `src`，并在启动日志中打印 `wechat_decrypt_tool` 的代码来源。Windows 中文路径下请保持使用 `--no-editable` 安装，避免 Python 3.11 按系统代码页读取 `.pth` 文件导致启动失败。
 
-#### 启动前端开发服务器
-```bash
-# 在frontend目录
-cd frontend
-npm run dev
-```
-
-#### 2.6 访问应用
+### 6. 访问应用
 
 - 前端界面: http://localhost:3000
-- API服务(默认): http://localhost:10392 （可通过环境变量 WECHAT_TOOL_PORT 修改）
-- API文档(默认): http://localhost:10392/docs
+- API 服务 (默认): http://127.0.0.1:10392 （可通过环境变量 `WECHAT_TOOL_PORT` 修改）
+- API 文档 (默认): http://127.0.0.1:10392/docs
+
+### 7. 纯 Python 准实时读取调优（可选）
+
+- 默认自动启用本地纯 Python 准实时读取（含 PBKDF2 密钥缓存、250 ms 防抖与增量 WAL 页级补丁）；
+- 如需调整刷新防抖间隔，可设置环境变量 `WECHAT_TOOL_PYTHON_REALTIME_DEBOUNCE_MS`（默认 `250`）；
+- 运行单元测试：`uv run --no-sync pytest tests/test_python_sqlite_realtime.py -v`。
+
+## 命令行工具（`wechat-cli`）与 AI Agent Skill
+
+本项目在 [`tools/wechat-cli-kit/`](tools/wechat-cli-kit/) 提供了可独立安装和分发的**双模式只读 CLI + Agent Skill**：
+
+- **自动双模式切换（`--mode auto`，默认）**：
+  - 检测到本机运行着桌面版/后端（`http://127.0.0.1:10392`）时，自动走 **API 模式**；
+  - 未安装或未启动桌面版时，自动切换为 **独立本地模式**（内置纯 Python SQLCipher 4.0 解密 + 增量 WAL 补丁）。
+
+### 一键安装（CLI + 全局 Skill）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\wechat-cli-kit\install.ps1
+```
+
+如需打包成免 Python 的单文件 Windows 可执行程序（`tools/wechat-cli-kit/dist/wechat-cli.exe`）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\wechat-cli-kit\build-exe.ps1
+```
+
+### 常用命令示例
+
+```powershell
+# 独立本地模式首次配置（仅未启动桌面版时需要）
+wechat-cli init --from-keys-file "path\to\account_keys.json"
+# 或：wechat-cli init --db-storage "path\to\db_storage" --key "<64位十六进制密钥>"
+
+# 查询状态、账号、会话、联系人、消息、搜索与朋友圈（加 --json 供脚本/Agent 解析）
+wechat-cli status
+wechat-cli --json sessions --limit 20
+wechat-cli --json contacts -q "张三"
+wechat-cli --json messages "张三" --limit 50
+wechat-cli --json search "关键词" --limit 30
+wechat-cli --json sns --limit 20
+```
+
+详细用法见 [`tools/wechat-cli-kit/README.md`](tools/wechat-cli-kit/README.md) 与 [`.agents/skills/wechat-cli/SKILL.md`](.agents/skills/wechat-cli/SKILL.md)。
 
 ## 语音模型下载源
 
 在「设置 → 语音转文字 → 模型下载源」可切换官方源（Hugging Face）与国内镜像（[HF-Mirror](https://hf-mirror.com)）。默认使用官方源，选择会自动保存并用于后续从模型列表发起的下载；已开始的下载保持原源。连接超时后可切换来源，再点击模型的下载按钮重试。镜像站在部分网络下会重定向到官方站，应用会遵循这一永久跳转；镜像本身的可用性仍取决于所在网络。
-
-## 打包为 EXE（Windows 桌面端）
-
-本项目提供基于 Electron 的桌面端安装包（NSIS `Setup.exe`）。
-
-```bash
-# 1) 安装桌面端依赖
-cd desktop
-npm ci
-
-# 2) 打包（会自动：nuxt generate -> 拷贝静态资源 -> PyInstaller 打包后端 -> electron-builder 生成安装包）
-npm run dist
-```
-
-输出位置：`desktop/dist/WeChatDataAnalysis Setup <version>.exe`
-
-## 打包为 DMG / ZIP（macOS 桌面端）
-
-本项目提供基于 Electron 的 macOS ARM64 桌面端安装包。
-
-```bash
-# 1) 安装桌面端依赖
-cd desktop
-npm ci
-
-# 2) 打包（会自动：nuxt generate -> 拷贝静态资源 -> PyInstaller 打包后端 -> electron-builder 生成安装包）
-npm run dist:mac
-```
-
-输出位置：`desktop/dist/WeChatDataAnalysis-<version>-mac-arm64.dmg` 和 `desktop/dist/WeChatDataAnalysis-<version>-mac-arm64.zip`
 
 ## 安全说明
 
