@@ -191,6 +191,19 @@ function validatePackagedBackend({
 async function beforePack(context) {
   const platform =
     context?.electronPlatformName || context?.packager?.platform?.nodeName || process.platform;
+  const allowNoNative = !["0", "false", "no", "off"].includes(
+    String(process.env.WECHAT_TOOL_ALLOW_NO_NATIVE ?? "1").trim().toLowerCase()
+  );
+  if (allowNoNative) {
+    const backendDir = path.join(desktopRoot, "resources", "backend");
+    const backendExecutable = path.join(
+      backendDir,
+      platform === "win32" ? "wechat-backend.exe" : "wechat-backend"
+    );
+    requireRegularFile(backendExecutable, "backend executable");
+    console.log("[beforePack] local pure-Python mode verified:", backendExecutable);
+    return;
+  }
   const validated = validatePackagedBackend({ platform });
   if (platform === "win32") {
     stageWindowsPrivatePkiEvidence({ manifest: validated.manifest });

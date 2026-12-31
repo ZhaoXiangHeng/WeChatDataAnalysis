@@ -600,12 +600,19 @@ function main() {
   fs.mkdirSync(workDir, { recursive: true });
   fs.mkdirSync(specDir, { recursive: true });
 
-  const integrityNativeBinary = buildIntegrityNativeBinary();
+  const allowNoNative = !["0", "false", "no", "off"].includes(
+    String(process.env.WECHAT_TOOL_ALLOW_NO_NATIVE ?? "1").trim().toLowerCase()
+  );
+  const integrityNativeBinary = allowNoNative ? null : buildIntegrityNativeBinary();
   prepareRuntimeNativeDir(nativeDir, runtimeNativeDir);
-  stageNativeCoreArtifacts();
-  stageMacosXkeyArtifacts({ destinationNativeDir: runtimeNativeDir });
-  validateRuntimeNativeHelpers(runtimeNativeDir);
-  runIntegrityPreflight(process.env, integrityNativeBinary);
+  if (!allowNoNative) {
+    stageNativeCoreArtifacts();
+    stageMacosXkeyArtifacts({ destinationNativeDir: runtimeNativeDir });
+    validateRuntimeNativeHelpers(runtimeNativeDir);
+    runIntegrityPreflight(process.env, integrityNativeBinary);
+  } else {
+    console.log("[build-backend] using local pure-Python realtime mode (skipping closed-source native core staging)");
+  }
 
   const desktopPackageJsonPath = path.join(repoRoot, "desktop", "package.json");
   let desktopVersion = "1.3.0";

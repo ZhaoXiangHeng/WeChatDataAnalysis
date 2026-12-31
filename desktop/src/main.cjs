@@ -2017,11 +2017,9 @@ function getNativeCoreRuntimeDir(env = process.env) {
 }
 
 function configureNativeCoreRuntime(env) {
-  const allowNoNative =
-    !app.isPackaged &&
-    !["0", "false", "no", "off"].includes(
-      String(env?.WECHAT_TOOL_ALLOW_NO_NATIVE ?? "1").trim().toLowerCase()
-    );
+  const allowNoNative = !["0", "false", "no", "off"].includes(
+    String(env?.WECHAT_TOOL_ALLOW_NO_NATIVE ?? "1").trim().toLowerCase()
+  );
   if (allowNoNative) {
     logMain("[native-core] using local pure-Python realtime mode");
     return null;
