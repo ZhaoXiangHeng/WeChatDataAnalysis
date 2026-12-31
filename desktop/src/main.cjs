@@ -1580,29 +1580,8 @@ function initAutoUpdater() {
 }
 
 function getTransitionUpdateInfo() {
-  if (!app.isPackaged || app.getVersion() !== "2.10.1") return null;
-
-  const downloads = [
-    { platform: "win32", arch: "x64", label: "Windows x64 高级版 2.6.0.1", version: "2.6.0.1", url: "https://dl.fqyw.love/desktop-updates/windows/WeChatDataAnalysis-Advanced-Unlimited-2.6.0.1-Setup.exe" },
-    { platform: "win32", arch: "arm64", label: "Windows ARM64 高级版 2.6.0.1", version: "2.6.0.1", url: "https://dl.fqyw.love/desktop-updates/windows-arm64/WeChatDataAnalysis-Advanced-Unlimited-2.6.0.1-win-arm64-Setup.exe" },
-    { platform: "darwin", arch: "arm64", label: "macOS ARM64 高级版 2.6.0.1", version: "2.6.0.1", url: "https://dl.fqyw.love/desktop-updates/mac/WeChatDataAnalysis-Advanced-Unlimited-2.6.0.1-mac-arm64.dmg" },
-    { platform: "linux", arch: "x64", label: "Linux x64 高级版 1.0.3.0", version: "1.0.3.0", url: "https://dl.fqyw.love/desktop-updates/linux/WeChatDataAnalysis-Web-Unlimited-1.0.3.0-linux-x86_64.tar.gz" },
-    { platform: "linux", arch: "arm64", label: "Linux ARM64 高级版 1.0.3.0", version: "1.0.3.0", url: "https://dl.fqyw.love/desktop-updates/linux/WeChatDataAnalysis-Web-Unlimited-1.0.3.0-linux-arm64.tar.gz" },
-  ];
-  const download = downloads.find((item) => item.platform === process.platform && item.arch === process.arch)
-    || downloads.find((item) => item.platform === process.platform);
-  if (!download) return null;
-
-  return {
-    hasUpdate: true,
-    enabled: true,
-    version: download.version,
-    manualDownloadUrl: download.url,
-    releaseNotes: [
-      "高级版安装包请使用浏览器下载，下载后手动安装。",
-      ...downloads.map((item) => `[${item.label}](${item.url})`),
-    ].join("\n"),
-  };
+  // Disabled: always check updates from ZhaoXiangHeng/WeChatDataAnalysis Releases.
+  return null;
 }
 
 async function checkForUpdatesInternal() {
