@@ -58,6 +58,7 @@ dev = [
 
 [project.scripts]
 wechat-decrypt = "main:main"
+wechat-cli = "wechat_decrypt_tool.cli:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -409,7 +409,7 @@ export const useChatExport = ({ api, apiBase, contacts, selectedAccount, selecte
       }
 
       if (isWebDirectoryPickerSupported()) {
-        const handle = await window.showDirectoryPicker()
+        const handle = await window.showDirectoryPicker({ mode: 'readwrite' })
         if (handle) {
           exportFolderHandle.value = handle
           exportFolder.value = `浏览器目录：${String(handle.name || '已选择')}`

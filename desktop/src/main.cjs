@@ -789,9 +789,10 @@ function loadDesktopSettings() {
   if (desktopSettings) return desktopSettings;
 
   const defaults = {
-    // 'tray' (default): closing the window hides it to the system tray.
+    // 'ask' (default): prompt the user to minimize to tray or exit when closing.
+    // 'tray': closing the window hides it to the system tray.
     // 'exit': closing the window quits the app.
-    closeBehavior: "tray",
+    closeBehavior: "ask",
     // When set, suppress the auto-update prompt for this exact version.
     ignoredUpdateVersion: "",
     // Backend (FastAPI) listens on this port. Used in packaged builds.
@@ -936,13 +937,15 @@ function getOutputDirInfo() {
 
 function getCloseBehavior() {
   const v = String(loadDesktopSettings()?.closeBehavior || "").trim().toLowerCase();
-  return v === "exit" ? "exit" : "tray";
+  if (v === "exit" || v === "tray" || v === "ask") return v;
+  return "ask";
 }
 
 function setCloseBehavior(next) {
   const v = String(next || "").trim().toLowerCase();
   loadDesktopSettings();
-  desktopSettings.closeBehavior = v === "exit" ? "exit" : "tray";
+  desktopSettings.closeBehavior =
+    v === "exit" ? "exit" : v === "tray" ? "tray" : "ask";
   persistDesktopSettings();
   return desktopSettings.closeBehavior;
 }
@@ -1751,7 +1754,6 @@ function requestMainWindow(reason = "request") {
 
 function createTray() {
   if (tray) return tray;
-  if (!app.isPackaged) return null;
 
   const iconPath = getTrayIconPath();
   if (!iconPath) {
@@ -1899,7 +1901,7 @@ function destroyTray() {
 
 function ensureTrayForCloseBehavior() {
   const behavior = getCloseBehavior();
-  if (behavior === "tray") createTray();
+  if (behavior === "tray" || behavior === "ask") createTray();
   else destroyTray();
 }
 
@@ -2015,6 +2017,15 @@ function getNativeCoreRuntimeDir(env = process.env) {
 }
 
 function configureNativeCoreRuntime(env) {
+  const allowNoNative =
+    !app.isPackaged &&
+    !["0", "false", "no", "off"].includes(
+      String(env?.WECHAT_TOOL_ALLOW_NO_NATIVE ?? "1").trim().toLowerCase()
+    );
+  if (allowNoNative) {
+    logMain("[native-core] using local pure-Python realtime mode");
+    return null;
+  }
   const policy = applyNativeCoreRuntimePolicy(env, {
     isPackaged: app.isPackaged,
     nativeDir: getNativeCoreRuntimeDir(env),
@@ -2457,24 +2468,73 @@ function createMainWindow() {
     },
   });
 
-  win.on("close", (event) => {
-    // In packaged builds, we default to "close -> minimize to tray" unless the user opts out.
-    if (!app.isPackaged) return;
-    if (isQuitting) return;
-    if (getCloseBehavior() !== "tray") return;
-    if (!tray) return;
-
+  let closePromptOpen = false;
+  const hideWindowToTray = () => {
+    const activeTray = createTray();
+    if (!activeTray) return false;
     try {
-      event.preventDefault();
       win.setSkipTaskbar(true);
       win.hide();
       try {
-        tray.displayBalloon({
+        activeTray.displayBalloon({
           title: "WeChatDataAnalysis",
-          content: "已最小化到托盘，可从托盘图标再次打开。",
+          content: "已最小化到托盘，可从任务栏托盘图标右键退出或重新打开。",
         });
       } catch {}
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  win.on("close", (event) => {
+    if (isQuitting) return;
+    const behavior = getCloseBehavior();
+    if (behavior === "exit") return;
+
+    if (behavior === "tray") {
+      if (!createTray()) return;
+      event.preventDefault();
+      hideWindowToTray();
+      return;
+    }
+
+    // behavior === "ask": let the user choose between minimizing to tray or exiting.
+    event.preventDefault();
+    if (closePromptOpen) return;
+    closePromptOpen = true;
+    void dialog
+      .showMessageBox(win, {
+        type: "question",
+        title: "关闭 WeChatDataAnalysis",
+        message: "请选择关闭窗口时的操作：",
+        detail: "最小化到托盘后，可在 Windows 任务栏右下角托盘图标上右键选择退出或重新打开。",
+        buttons: ["最小化到托盘", "直接退出", "取消"],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true,
+        checkboxLabel: "记住我的选择（之后可在设置中修改）",
+        checkboxChecked: false,
+      })
+      .then(({ response, checkboxChecked }) => {
+        if (response === 0) {
+          if (checkboxChecked) setCloseBehavior("tray");
+          if (!hideWindowToTray()) {
+            isQuitting = true;
+            app.quit();
+          }
+        } else if (response === 1) {
+          if (checkboxChecked) setCloseBehavior("exit");
+          isQuitting = true;
+          app.quit();
+        }
+      })
+      .catch((err) => {
+        logMain(`[main] close prompt failed: ${err?.message || err}`);
+      })
+      .finally(() => {
+        closePromptOpen = false;
+      });
   });
 
   win.on("closed", () => {

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, TypeVar
 
 from . import native_core_realtime
+from . import python_sqlite_realtime
 from .key_store import get_account_keys_from_store
 from .logging_config import get_logger
 from .media_helpers import _resolve_account_db_storage_dir
@@ -465,22 +466,28 @@ class WCDBRealtimeManager:
             errors.append(str(exc))
             native_wxid = _derive_native_wxid(account, db_storage_dir)
 
-        try:
-            client_path = resolve_native_core_library()
-            broker_path = resolve_native_core_broker()
-        except Exception as exc:
-            errors.append(str(exc))
-            native_dir = Path(__file__).resolve().parent / "native"
-            if sys.platform.startswith("win"):
-                client_path = native_dir / "wechatdb_client.dll"
-                broker_path = native_dir / "wechatdb_broker.exe"
-            else:
-                client_path = native_dir / "libwechatdb_client.dylib"
-                broker_path = native_dir / "wechatdb_broker"
-        manifest_path = client_path.with_name("wechatdb_native_build.json")
-        components_present = all(
-            path.is_file() for path in (client_path, broker_path, manifest_path)
-        )
+        if python_sqlite_realtime.is_enabled():
+            client_path = Path(python_sqlite_realtime.__file__).resolve()
+            broker_path = client_path
+            manifest_path = client_path
+            components_present = True
+        else:
+            try:
+                client_path = resolve_native_core_library()
+                broker_path = resolve_native_core_broker()
+            except Exception as exc:
+                errors.append(str(exc))
+                native_dir = Path(__file__).resolve().parent / "native"
+                if sys.platform.startswith("win"):
+                    client_path = native_dir / "wechatdb_client.dll"
+                    broker_path = native_dir / "wechatdb_broker.exe"
+                else:
+                    client_path = native_dir / "libwechatdb_client.dylib"
+                    broker_path = native_dir / "wechatdb_broker"
+            manifest_path = client_path.with_name("wechatdb_native_build.json")
+            components_present = all(
+                path.is_file() for path in (client_path, broker_path, manifest_path)
+            )
         recent_failure = self.get_recent_failure(account)
         return {
             "account": account,

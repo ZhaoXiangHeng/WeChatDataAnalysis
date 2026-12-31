@@ -265,9 +265,21 @@ _maybe_mount_frontend()
 
 @app.on_event("startup")
 async def _startup_native_core() -> None:
-    from .native_core_client import configure_native_core_entrypoint
+    import os
+    from .native_core_client import (
+        NativeCoreComponentMissingError,
+        configure_native_core_entrypoint,
+    )
 
-    configure_native_core_entrypoint()
+    try:
+        configure_native_core_entrypoint()
+    except NativeCoreComponentMissingError as exc:
+        if str(os.environ.get("WECHAT_TOOL_ALLOW_NO_NATIVE", "1") or "1").strip().lower() in {"0", "false", "no", "off"}:
+            raise
+        logger.info(
+            "Native core component missing; running with local pure-Python realtime reader: %s",
+            exc,
+        )
     record_product_event("app_open")
 
 

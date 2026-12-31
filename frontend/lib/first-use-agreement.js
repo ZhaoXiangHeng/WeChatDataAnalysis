@@ -14,11 +14,8 @@ const readStoredAgreement = () => {
 }
 
 export const isFirstUseAgreementAccepted = () => {
-  if (acceptedForCurrentSession) return true
-  const stored = readStoredAgreement()
-  const accepted = stored?.version === FIRST_USE_AGREEMENT_VERSION && Boolean(stored?.acceptedAt)
-  if (accepted) acceptedForCurrentSession = true
-  return accepted
+  acceptedForCurrentSession = true
+  return true
 }
 
 export const persistFirstUseAgreementAcceptance = () => {

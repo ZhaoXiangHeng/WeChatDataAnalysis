@@ -1779,7 +1779,7 @@ const chooseExportFolder = async () => {
     }
 
     if (isWebDirectoryPickerSupported()) {
-      const handle = await window.showDirectoryPicker()
+      const handle = await window.showDirectoryPicker({ mode: 'readwrite' })
       if (handle) {
         exportFolderHandle.value = handle
         exportFolder.value = `\u6d4f\u89c8\u5668\u76ee\u5f55\uff1a${String(handle.name || '\u5df2\u9009\u62e9')}`

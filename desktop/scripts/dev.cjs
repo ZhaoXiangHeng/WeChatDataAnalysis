@@ -118,7 +118,15 @@ function spawnLogged(command, args, options, prefix) {
 async function main() {
   // Resolve the pinned public source runtime before starting any child process.
   // Packaged apps use their sealed resources and never enter here.
-  const sourceNativeCore = ensureSourceNativeCore({ env: process.env });
+  let sourceNativeCore = { nativeDir: null, reason: "local-python" };
+  const allowNoNative = !["0", "false", "no", "off"].includes(
+    String(process.env.WECHAT_TOOL_ALLOW_NO_NATIVE ?? "1").trim().toLowerCase()
+  );
+  if (allowNoNative) {
+    log("[native-core] using local pure-Python realtime mode");
+  } else {
+    sourceNativeCore = ensureSourceNativeCore({ env: process.env });
+  }
   const frontendHost = String(process.env.NUXT_HOST || "127.0.0.1").trim() || "127.0.0.1";
   const requestedFrontendPort = parsePort(process.env.NUXT_PORT);
   const requestedBackendPort = parsePort(process.env.WECHAT_TOOL_PORT);

@@ -41,11 +41,6 @@ export const createFirstUseBootstrapScript = ({
 
   if (!isAgreementRoute) {
     document.documentElement.removeAttribute('data-first-use-route');
-    if (!readAcceptance()) {
-      var agreementUrl = '/agreement?redirect=' + encodeURIComponent(currentRedirect());
-      window.location.replace(agreementUrl);
-      return;
-    }
     document.documentElement.setAttribute('data-first-use-accepted', 'true');
     return;
   }

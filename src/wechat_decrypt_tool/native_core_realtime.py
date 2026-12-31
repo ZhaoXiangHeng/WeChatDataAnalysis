@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from . import native_core_raw_key_cache
+from . import python_sqlite_realtime
 from .logging_config import get_logger
 from .native_core_broker import managed_native_core_operation, stop_native_core_broker
 from .native_core_client import (
@@ -738,6 +739,13 @@ def _query(context: _AccountContext, database_path: Path, sql: str) -> list[dict
     with context.lock:
         if context.closed:
             raise NativeCoreRealtimeError("Native-core account handle is closed.")
+        if python_sqlite_realtime.is_enabled():
+            return python_sqlite_realtime.query_database(
+                database_path,
+                bytes(context.key).hex(),
+                sql,
+                max_rows=_MAX_QUERY_ROWS,
+            )
         try:
             return _query_once(context, database_path, sql)
         except NativeCorePolicyError as policy_error:
@@ -834,10 +842,11 @@ def open_account(
         key=key,
     )
     try:
-        _prime_database_raw_keys(
-            context,
-            _initial_raw_key_database_paths(context),
-        )
+        if not python_sqlite_realtime.is_enabled():
+            _prime_database_raw_keys(
+                context,
+                _initial_raw_key_database_paths(context),
+            )
         probe = _query(context, session_path, "SELECT 1 AS native_core_probe")
         if not probe or int(probe[0].get("native_core_probe") or 0) != 1:
             raise NativeCoreRealtimeError("Native-core session database probe failed.")
