@@ -35,6 +35,7 @@
     "icon": "build/icon.ico",
     "beforePack": "scripts/native-core-before-pack.cjs",
     "asar": true,
+    "compression": "maximum",
     "directories": {
       "output": "dist"
     },
