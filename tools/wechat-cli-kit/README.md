@@ -54,6 +54,8 @@ wechat-cli --json search "关键词" --limit 20
 wechat-cli --json sns --limit 10
 wechat-cli --json transcribe --status
 wechat-cli --json transcribe "张三"
+wechat-cli update --check
+wechat-cli update
 ```
 
 > 如需在**不启动桌面版**的独立本地模式下使用语音转文字，可安装可选依赖：`uv tool install --force --with pilk --with faster-whisper .`（或 `pip install ".[voice]"`）。

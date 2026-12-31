@@ -74,6 +74,11 @@ wechat-cli --json biz --limit 30
 wechat-cli --json payments --limit 20
 wechat-cli --json wrapped --meta
 wechat-cli --json export "张三" --format html
+
+# Self-update from GitHub Releases (checks or updates wechat-cli + SKILL.md)
+wechat-cli --version
+wechat-cli --json update --check
+wechat-cli update
 ```
 
 ## Recommended Agent Workflow

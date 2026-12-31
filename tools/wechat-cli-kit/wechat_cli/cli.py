@@ -10,10 +10,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .api_backend import ApiBackend, ApiUnavailableError
 from .config import config_file, import_from_account_keys_file, upsert_account
 from .daemon import daemon_start, daemon_status, daemon_stop, discover_backend_command
 from .local_backend import LocalBackend
+from .updater import apply_update, check_for_update, cleanup_old_binary
 
 
 def _default_api_base() -> str:
@@ -324,6 +326,29 @@ def _cmd_daemon(args: argparse.Namespace) -> None:
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
+def _cmd_update(args: argparse.Namespace) -> None:
+    data = check_for_update() if args.check else apply_update(force=args.force)
+    if args.json:
+        _print_json(data)
+        return
+    if args.check:
+        if data.get("hasUpdate"):
+            print(
+                f"发现新版本：{data['currentVersion']} -> {data['latestVersion']}\n"
+                f"运行 `wechat-cli update` 即可自动更新（{data.get('releaseUrl')}）"
+            )
+        else:
+            print(f"当前已是最新版本：{data['currentVersion']}（远端：{data['latestVersion']}）")
+        return
+    if data.get("status") == "up_to_date":
+        print(f"当前已是最新版本：{data['currentVersion']}（如需强制重装可加 --force）")
+    else:
+        print(
+            f"已更新到 {data.get('latestVersion')}（方式：{data.get('method')}）"
+            + (f"\n已同步 Skill：{data.get('skillPath')}" if data.get("skillPath") else "")
+        )
+
+
 def _cmd_keys(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
     api = _require_api_backend(backend, "keys")
     account = api.resolve_account(args.account)
@@ -439,6 +464,11 @@ def build_parser() -> argparse.ArgumentParser:
         description="双模式本地微信只读 CLI（自动检测桌面版 API，未启动时自动切换独立本地直连模式）",
     )
     parser.add_argument(
+        "--version",
+        action="version",
+        version=f"wechat-cli {__version__}",
+    )
+    parser.add_argument(
         "--mode",
         choices=("auto", "api", "local"),
         default=os.environ.get("WECHAT_CLI_MODE", "auto"),
@@ -468,6 +498,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_daemon = sub.add_parser("daemon", help="管理共享后台守护进程（start / stop / status）")
     p_daemon.add_argument("action", choices=("start", "stop", "status"))
     p_daemon.add_argument("--wait", type=float, default=25.0, help="start 等待就绪秒数（默认 25）")
+
+    p_update = sub.add_parser("update", help="从 GitHub Releases 检查或自更新 wechat-cli 与 Skill")
+    p_update.add_argument("--check", action="store_true", help="仅检查是否有新版本，不执行更新")
+    p_update.add_argument("--force", action="store_true", help="即使当前已是最新版本也强制重新下载覆盖")
 
     p_init = sub.add_parser("init", help="配置独立本地模式（db_storage + 密钥，或导入 account_keys.json）")
     p_init.add_argument("--account-name", default=None, help="自定义账号名称")
@@ -563,6 +597,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.reconfigure(encoding="utf-8")
         except Exception:
             pass
+    cleanup_old_binary()
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -571,6 +606,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "daemon":
             _cmd_daemon(args)
+            return 0
+        if args.command == "update":
+            _cmd_update(args)
             return 0
         backend = _select_backend(args.mode, args.api_base, autostart=not args.no_autostart)
         args.handler(backend, args)
