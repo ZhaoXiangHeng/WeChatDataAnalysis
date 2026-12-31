@@ -940,7 +940,7 @@ def _message_database_paths(context: _AccountContext, username: str) -> tuple[Pa
         ),
         key=lambda value: value.name.lower(),
     )
-    ordered = business + normal + other if str(username).startswith("gh_") else normal + business + other
+    ordered = business + other if str(username).startswith("gh_") else normal + other
     return tuple(_canonical_database_path(context, path) for path in ordered)
 
 

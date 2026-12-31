@@ -92,3 +92,36 @@ def test_debounce_window_skips_immediate_refresh(tmp_path: Path, monkeypatch: py
     finally:
         conn.close()
         psr.clear_cache()
+
+
+def test_persisted_meta_supports_cross_restart_incremental_wal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WECHAT_TOOL_ALLOW_NO_NATIVE", "1")
+    monkeypatch.setenv("WECHAT_TOOL_PYTHON_REALTIME_DEBOUNCE_MS", "0")
+    monkeypatch.setattr(psr, "get_output_dir", lambda: tmp_path / "out")
+    psr.clear_cache()
+
+    db_path = tmp_path / "restart.db"
+    key_hex = "22" * 32
+    conn = _create_wal_sqlite(db_path)
+    try:
+        assert len(psr.query_database(db_path, key_hex, "SELECT * FROM items")) == 1
+
+        # Simulate backend restart by wiping in-memory cache.
+        psr.clear_cache()
+
+        conn.execute("INSERT INTO items (id, body) VALUES (2, 'across-restart')")
+        conn.commit()
+
+        with patch.object(psr, "_full_rebuild_snapshot", wraps=psr._full_rebuild_snapshot) as spy_rebuild:
+            rows = psr.query_database(db_path, key_hex, "SELECT id, body FROM items ORDER BY id")
+            assert rows == [
+                {"id": 1, "body": "hello"},
+                {"id": 2, "body": "across-restart"},
+            ]
+            # Must hydrate from .meta.json and patch incrementally without full rebuild.
+            assert spy_rebuild.call_count == 0
+    finally:
+        conn.close()
+        psr.clear_cache()

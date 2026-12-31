@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import sqlite3
 import struct
@@ -148,6 +149,83 @@ def _snapshot_path_for(db_path: Path, key_sha256: str) -> Path:
         ch if ch.isalnum() or ch in "._-" else "_" for ch in db_path.stem
     )[:48]
     return cache_root / f"{safe_stem}_{digest}.sqlite"
+
+
+def _meta_path_for(snapshot_path: Path) -> Path:
+    return snapshot_path.with_suffix(".meta.json")
+
+
+def _save_meta(entry: _CacheEntry) -> None:
+    meta_path = _meta_path_for(entry.snapshot_path)
+    wal_payload: dict[str, Any] | None = None
+    if entry.wal_state is not None:
+        ws = entry.wal_state
+        wal_payload = {
+            "salt_hex": ws.salt.hex(),
+            "endian": ws.endian,
+            "committed_frames": ws.committed_frames,
+            "db_size_pages": ws.db_size_pages,
+            "checksum_state": [ws.checksum_state[0], ws.checksum_state[1]],
+            "page_size": ws.page_size,
+        }
+    payload = {
+        "key_sha256": entry.key_sha256,
+        "db_fp": [entry.db_fp.mtime_ns, entry.db_fp.size],
+        "wal_fp": [entry.wal_fp.mtime_ns, entry.wal_fp.size],
+        "is_plaintext_source": entry.is_plaintext_source,
+        "enc_key_hex": entry.enc_key.hex(),
+        "mac_key_hex": entry.mac_key.hex(),
+        "page_size": entry.page_size,
+        "wal_state": wal_payload,
+    }
+    tmp = meta_path.with_name(f".{meta_path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, meta_path)
+    except OSError:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
+def _load_persisted_entry(snapshot_path: Path, key_sha256: str) -> _CacheEntry | None:
+    meta_path = _meta_path_for(snapshot_path)
+    if not snapshot_path.is_file() or not meta_path.is_file():
+        return None
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("key_sha256") != key_sha256:
+            return None
+        db_fp_raw = data.get("db_fp") or [0, 0]
+        wal_fp_raw = data.get("wal_fp") or [0, 0]
+        wal_state: _WalState | None = None
+        ws_raw = data.get("wal_state")
+        if isinstance(ws_raw, dict):
+            cs = ws_raw.get("checksum_state") or [0, 0]
+            wal_state = _WalState(
+                salt=bytes.fromhex(str(ws_raw.get("salt_hex") or "")),
+                endian=str(ws_raw.get("endian") or "<"),
+                committed_frames=int(ws_raw.get("committed_frames") or 0),
+                db_size_pages=int(ws_raw.get("db_size_pages") or 0),
+                checksum_state=(int(cs[0]), int(cs[1])),
+                page_size=int(ws_raw.get("page_size") or PAGE_SIZE),
+            )
+        return _CacheEntry(
+            db_fp=_DbFingerprint(mtime_ns=int(db_fp_raw[0]), size=int(db_fp_raw[1])),
+            wal_fp=_WalFingerprint(mtime_ns=int(wal_fp_raw[0]), size=int(wal_fp_raw[1])),
+            snapshot_path=snapshot_path,
+            key_sha256=key_sha256,
+            is_plaintext_source=bool(data.get("is_plaintext_source")),
+            enc_key=bytes.fromhex(str(data.get("enc_key_hex") or "")),
+            mac_key=bytes.fromhex(str(data.get("mac_key_hex") or "")),
+            page_size=int(data.get("page_size") or PAGE_SIZE),
+            wal_state=wal_state,
+            last_refresh_monotonic=0.0,
+        )
+    except Exception:
+        return None
 
 
 def _parse_wal_header(wal_header: bytes, expected_page_size: int) -> tuple[str, bytes, tuple[int, int]] | None:
@@ -467,6 +545,15 @@ def ensure_decrypted_snapshot(
         with _cache_guard:
             entry = _cache.get(cache_key)
 
+        # Hydrate persisted metadata across backend restarts for instant reuse & incremental WAL patching.
+        if entry is None:
+            snapshot_path = _snapshot_path_for(db_path, key_sha256)
+            persisted = _load_persisted_entry(snapshot_path, key_sha256)
+            if persisted is not None:
+                entry = persisted
+                with _cache_guard:
+                    _cache[cache_key] = entry
+
         now = time.monotonic()
         if (
             entry is not None
@@ -488,6 +575,7 @@ def ensure_decrypted_snapshot(
                     _, after_wal_fp = _stat_source(db_path)
                     entry.wal_fp = after_wal_fp
                     entry.last_refresh_monotonic = time.monotonic()
+                    _save_meta(entry)
                     return entry.snapshot_path
 
         # 4. Initial build, checkpointed main DB, WAL reset, or patch fallback.
@@ -512,6 +600,7 @@ def ensure_decrypted_snapshot(
                 return entry.snapshot_path
             raise
 
+        _save_meta(new_entry)
         with _cache_guard:
             _cache[cache_key] = new_entry
         return new_entry.snapshot_path
