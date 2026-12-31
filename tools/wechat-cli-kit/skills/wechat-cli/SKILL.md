@@ -63,6 +63,17 @@ wechat-cli --json sns --user "张三" -q "旅游"
 wechat-cli --json transcribe --status
 wechat-cli --json transcribe "张三"
 wechat-cli --json transcribe "张三" --server-id 8318209927252299781 --force
+
+# Daemon lifecycle & full UI-equivalent commands (API / Daemon-First mode)
+wechat-cli --json daemon status
+wechat-cli --json daemon start
+wechat-cli --json daemon stop
+wechat-cli --json keys
+wechat-cli --json favorites -q "关键词" --limit 20
+wechat-cli --json biz --limit 30
+wechat-cli --json payments --limit 20
+wechat-cli --json wrapped --meta
+wechat-cli --json export "张三" --format html
 ```
 
 ## Recommended Agent Workflow

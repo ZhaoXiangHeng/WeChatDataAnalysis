@@ -3284,6 +3284,14 @@ function registerWindowIpc() {
 }
 
 async function ensureBackendReadyWithFallback() {
+  // Daemon-First: if a healthy backend daemon is already running on the target port
+  // (e.g., started by `wechat-cli daemon start`), reuse it instead of spawning a second one.
+  try {
+    await waitForBackend({ timeoutMs: 800 });
+    logMain(`[main] reusing already-running backend daemon on port ${getBackendPort()}`);
+    return;
+  } catch {}
+
   startBackend();
   const startupTimeoutMs = getBackendStartupTimeoutMs();
   try {

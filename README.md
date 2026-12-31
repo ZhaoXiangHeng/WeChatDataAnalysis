@@ -23,7 +23,16 @@
 | **语音转文字** | **支持**（安装可选依赖 `wechat-data-cli[voice]` 后可用 `wechat-cli transcribe`） | **开箱即用**（可在界面管理/下载 `faster-whisper` / `sherpa-onnx` 模型，CLI 直接调用） |
 | **可视化界面 / 媒体查看 / 导出 / 年度总结** | 不包含 | **全部包含**（聊天/图片/视频/表情查看、HTML/JSON/TXT/Excel 导出、年度总结、系统托盘常驻） |
 
-> 提示：`wechat-cli` 采用**双模式自动切换（`--mode auto`）**。即使先只装了 `wechat-cli`，日后随时可以补装桌面版；桌面版启动时 CLI 自动切到 API 模式，关闭桌面版时自动无缝切回独立本地模式。
+> 提示：`wechat-cli` 采用 **Daemon-First 共享后台架构（`--mode auto`）**：
+> - 桌面版与 `wechat-cli` 共享同一个本地后台进程（`127.0.0.1:10392`），开启桌面版或执行 `wechat-cli daemon start` 后即可在 CLI 中使用几乎全部 UI 功能（含聊天、FTS 搜索、语音转文字、收藏、支付记录、服务号、年度总结、聊天导出等）；
+> - 若本机未安装桌面版/后端，CLI 会自动无缝降级为内置纯 Python 独立本地模式。
+
+### 预编译免环境下载（Windows x64，推荐直接下载）
+
+发布页：https://github.com/ZhaoXiangHeng/WeChatDataAnalysis/releases/tag/v2.10.1
+
+- **完整桌面版安装包（免 Python / Node）**：[WeChatDataAnalysis-2.10.1-Setup.exe](https://github.com/ZhaoXiangHeng/WeChatDataAnalysis/releases/download/v2.10.1/WeChatDataAnalysis-2.10.1-Setup.exe)
+- **独立 CLI + Skill 压缩包（免 Python）**：[wechat-cli-windows-x64.zip](https://github.com/ZhaoXiangHeng/WeChatDataAnalysis/releases/download/v2.10.1/wechat-cli-windows-x64.zip)（解压后运行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`）
 
 ### 路径 A：仅安装 `wechat-cli` + Skill（独立模式）
 

@@ -405,3 +405,94 @@ class ApiBackend:
             "createTime": (picked_msg or {}).get("createTime"),
             "result": data,
         }
+
+    def get_keys(self, account: str) -> dict[str, Any]:
+        data = self._get("/api/keys", {"account": account})
+        return {"mode": "api", "account": account, **data}
+
+    def list_favorites(
+        self,
+        account: str,
+        *,
+        query: str = "",
+        kind: str = "all",
+        limit: int = 30,
+        offset: int = 0,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        data = self._get(
+            "/api/favorites",
+            {
+                "account": account,
+                "q": query,
+                "kind": kind,
+                "limit": limit,
+                "offset": offset,
+                "source": source if source in {"realtime", "decrypted"} else "realtime",
+            },
+        )
+        items = data.get("items") or data.get("favorites") or []
+        return {
+            "mode": "api",
+            "account": account,
+            "total": data.get("total", len(items)),
+            "count": len(items),
+            "items": items,
+        }
+
+    def list_biz(self, account: str, *, source: str | None = None) -> dict[str, Any]:
+        data = self._get("/api/biz/list", {"account": account, "source": source})
+        items = data.get("data") or data.get("items") or data.get("accounts") or data.get("list") or []
+        return {"mode": "api", "account": account, "total": data.get("total", len(items)), "count": len(items), "items": items}
+
+    def list_payments(
+        self,
+        account: str,
+        *,
+        limit: int = 30,
+        offset: int = 0,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        data = self._get(
+            "/api/biz/pay_records",
+            {"account": account, "limit": limit, "offset": offset, "source": source},
+        )
+        items = data.get("data") or data.get("records") or data.get("items") or data.get("messages") or []
+        return {"mode": "api", "account": account, "count": len(items), "hasMore": bool(data.get("hasMore")), "records": items}
+
+    def get_wrapped(
+        self,
+        account: str,
+        *,
+        year: int | None = None,
+        meta_only: bool = False,
+        refresh: bool = False,
+    ) -> dict[str, Any]:
+        path = "/api/wrapped/annual/meta" if meta_only else "/api/wrapped/annual"
+        data = self._get(
+            path,
+            {"account": account, "year": year, "refresh": refresh},
+            timeout=120.0,
+        )
+        return {"mode": "api", "account": account, **data}
+
+    def export_chat(
+        self,
+        account: str,
+        chat: str,
+        *,
+        fmt: str = "html",
+        output_dir: str = "",
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        username = self.resolve_username(account, chat, source=source)
+        body: dict[str, Any] = {
+            "account": account,
+            "scope": "selected",
+            "usernames": [username],
+            "format": fmt,
+        }
+        if output_dir:
+            body["output_dir"] = output_dir
+        data = self._post("/api/chat/exports", body, timeout=60.0)
+        return {"mode": "api", "account": account, "username": username, **data}

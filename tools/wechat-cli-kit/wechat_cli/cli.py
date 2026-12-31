@@ -12,6 +12,7 @@ from typing import Any
 
 from .api_backend import ApiBackend, ApiUnavailableError
 from .config import config_file, import_from_account_keys_file, upsert_account
+from .daemon import daemon_start, daemon_status, daemon_stop, discover_backend_command
 from .local_backend import LocalBackend
 
 
@@ -57,16 +58,42 @@ def _print_json(data: Any) -> None:
     sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def _select_backend(mode: str, api_base: str) -> ApiBackend | LocalBackend:
+def _select_backend(
+    mode: str,
+    api_base: str,
+    *,
+    autostart: bool = True,
+) -> ApiBackend | LocalBackend:
     if mode == "api":
-        return ApiBackend(api_base)
+        api = ApiBackend(api_base)
+        if not api.is_available() and autostart and discover_backend_command() is not None:
+            daemon_start(api_base)
+        return api
     if mode == "local":
         return LocalBackend()
-    # auto mode: prefer live API if desktop/backend is running, else standalone local mode.
+    # auto mode (Daemon-First):
+    # 1) Reuse already-running desktop/daemon backend
+    # 2) Auto-start local backend daemon if available
+    # 3) Fall back to standalone local SQLCipher/WAL mode
     api = ApiBackend(api_base)
     if api.is_available():
         return api
+    if autostart and discover_backend_command() is not None:
+        try:
+            daemon_start(api_base)
+            return api
+        except Exception:
+            pass
     return LocalBackend()
+
+
+def _require_api_backend(backend: ApiBackend | LocalBackend, command: str) -> ApiBackend:
+    if isinstance(backend, ApiBackend):
+        return backend
+    raise RuntimeError(
+        f"`wechat-cli {command}` 需要后台守护进程（API 模式）。"
+        "请运行 `wechat-cli daemon start` 或启动桌面版。"
+    )
 
 
 def _cmd_init(args: argparse.Namespace) -> None:
@@ -281,6 +308,131 @@ def _cmd_transcribe(backend: ApiBackend | LocalBackend, args: argparse.Namespace
     print(f"[{ts}] serverId={data.get('serverId')} ({data.get('mode')}): {text}")
 
 
+def _cmd_daemon(args: argparse.Namespace) -> None:
+    action = args.action
+    if action == "status":
+        data = daemon_status(args.api_base)
+    elif action == "start":
+        data = daemon_start(args.api_base, wait_seconds=args.wait)
+    elif action == "stop":
+        data = daemon_stop()
+    else:
+        raise RuntimeError(f"Unknown daemon action: {action}")
+    if args.json:
+        _print_json(data)
+        return
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _cmd_keys(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+    api = _require_api_backend(backend, "keys")
+    account = api.resolve_account(args.account)
+    data = api.get_keys(account)
+    kobj = data.get("keys") if isinstance(data.get("keys"), dict) else data
+    # Redact secret key values in human-readable output; keep status flags clear.
+    safe = {
+        "mode": data.get("mode"),
+        "account": account,
+        "dbKeyPresent": bool(kobj.get("db_key") or kobj.get("dbKeyPresent")),
+        "imageXorKeyPresent": bool(kobj.get("image_xor_key") or kobj.get("imageXorKeyPresent")),
+        "imageAesKeyPresent": bool(kobj.get("image_aes_key") or kobj.get("imageAesKeyPresent")),
+        "updatedAt": kobj.get("updated_at") or kobj.get("updatedAt") or "",
+    }
+    if args.json:
+        _print_json(safe)
+        return
+    print(
+        f"account={safe['account']} dbKey={safe['dbKeyPresent']} "
+        f"imageXor={safe['imageXorKeyPresent']} imageAes={safe['imageAesKeyPresent']} "
+        f"updatedAt={safe['updatedAt']}"
+    )
+
+
+def _cmd_favorites(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+    api = _require_api_backend(backend, "favorites")
+    account = api.resolve_account(args.account)
+    data = api.list_favorites(
+        account,
+        query=args.query or "",
+        kind=args.kind,
+        limit=args.limit,
+        offset=args.offset,
+        source=args.source,
+    )
+    if args.json:
+        _print_json(data)
+        return
+    for item in data.get("items") or []:
+        ts = _fmt_ts(item.get("updateTime") or item.get("createTime") or item.get("timestamp"))
+        kind = item.get("kind") or item.get("type") or ""
+        title = _one_line(item.get("title") or item.get("summary") or item.get("content") or "", 120)
+        print(f"[{ts}] [{kind}] {title}")
+
+
+def _cmd_biz(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+    api = _require_api_backend(backend, "biz")
+    account = api.resolve_account(args.account)
+    data = api.list_biz(account, source=args.source)
+    items = data.get("items") or []
+    if args.limit > 0:
+        items = items[: args.limit]
+        data["items"] = items
+        data["count"] = len(items)
+    if args.json:
+        _print_json(data)
+        return
+    for b in items:
+        uname = b.get("username") or ""
+        name = b.get("displayName") or b.get("nickname") or b.get("name") or uname
+        ts = _fmt_ts(b.get("latestTime") or b.get("lastTimestamp"))
+        print(f"[{ts}] {name} ({uname})")
+
+
+def _cmd_payments(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+    api = _require_api_backend(backend, "payments")
+    account = api.resolve_account(args.account)
+    data = api.list_payments(account, limit=args.limit, offset=args.offset, source=args.source)
+    if args.json:
+        _print_json(data)
+        return
+    for r in data.get("records") or []:
+        ts = _fmt_ts(r.get("createTime") or r.get("timestamp"))
+        title = _one_line(r.get("title") or r.get("summary") or r.get("content") or "", 120)
+        amount = r.get("amount") or r.get("fee") or ""
+        amt_tag = f" ({amount})" if amount else ""
+        print(f"[{ts}]{amt_tag} {title}")
+
+
+def _cmd_wrapped(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+    api = _require_api_backend(backend, "wrapped")
+    account = api.resolve_account(args.account)
+    data = api.get_wrapped(account, year=args.year, meta_only=args.meta, refresh=args.refresh)
+    if args.json:
+        _print_json(data)
+        return
+    print(f"account={account} year={data.get('year')} cards={len(data.get('cards') or [])}")
+    for c in (data.get("cards") or [])[:15]:
+        cid = c.get("id") if isinstance(c, dict) else c
+        title = c.get("title", "") if isinstance(c, dict) else ""
+        print(f"  - {cid}: {title}")
+
+
+def _cmd_export(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+    api = _require_api_backend(backend, "export")
+    account = api.resolve_account(args.account)
+    data = api.export_chat(
+        account,
+        args.chat,
+        fmt=args.format,
+        output_dir=args.output_dir or "",
+        source=args.source,
+    )
+    if args.json:
+        _print_json(data)
+        return
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wechat-cli",
@@ -304,9 +456,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="API 模式下的数据源选择",
     )
+    parser.add_argument(
+        "--no-autostart",
+        action="store_true",
+        help="禁止在后端未运行时自动拉起本地守护进程",
+    )
     parser.add_argument("--json", action="store_true", help="输出结构化 JSON（推荐 AI Agent/脚本使用）")
 
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_daemon = sub.add_parser("daemon", help="管理共享后台守护进程（start / stop / status）")
+    p_daemon.add_argument("action", choices=("start", "stop", "status"))
+    p_daemon.add_argument("--wait", type=float, default=25.0, help="start 等待就绪秒数（默认 25）")
 
     p_init = sub.add_parser("init", help="配置独立本地模式（db_storage + 密钥，或导入 account_keys.json）")
     p_init.add_argument("--account-name", default=None, help="自定义账号名称")
@@ -363,6 +524,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_transcribe.add_argument("--status", action="store_true", help="查看本地语音转文字引擎与模型状态")
     p_transcribe.set_defaults(handler=_cmd_transcribe)
 
+    sub.add_parser("keys", help="查看当前账号密钥状态（已脱敏，不输出明文密钥）").set_defaults(handler=_cmd_keys)
+
+    p_fav = sub.add_parser("favorites", help="列出或搜索微信收藏")
+    p_fav.add_argument("--query", "-q", default=None)
+    p_fav.add_argument("--kind", default="all")
+    p_fav.add_argument("--limit", type=int, default=30)
+    p_fav.add_argument("--offset", type=int, default=0)
+    p_fav.set_defaults(handler=_cmd_favorites)
+
+    p_biz = sub.add_parser("biz", help="列出服务号/公众号")
+    p_biz.add_argument("--limit", type=int, default=50)
+    p_biz.set_defaults(handler=_cmd_biz)
+
+    p_pay = sub.add_parser("payments", help="查看微信支付记录")
+    p_pay.add_argument("--limit", type=int, default=30)
+    p_pay.add_argument("--offset", type=int, default=0)
+    p_pay.set_defaults(handler=_cmd_payments)
+
+    p_wrapped = sub.add_parser("wrapped", help="获取年度总结统计数据")
+    p_wrapped.add_argument("--year", type=int, default=None, help="年份（如 2026）")
+    p_wrapped.add_argument("--meta", action="store_true", help="仅获取轻量目录元信息")
+    p_wrapped.add_argument("--refresh", action="store_true", help="忽略缓存强制重新计算")
+    p_wrapped.set_defaults(handler=_cmd_wrapped)
+
+    p_export = sub.add_parser("export", help="发起指定会话聊天记录导出任务")
+    p_export.add_argument("chat", help="会话 username 或备注/群名")
+    p_export.add_argument("--format", choices=("html", "json", "txt", "xlsx"), default="html")
+    p_export.add_argument("--output-dir", default=None, help="导出目标目录（可选）")
+    p_export.set_defaults(handler=_cmd_export)
+
     return parser
 
 
@@ -378,7 +569,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "init":
             _cmd_init(args)
             return 0
-        backend = _select_backend(args.mode, args.api_base)
+        if args.command == "daemon":
+            _cmd_daemon(args)
+            return 0
+        backend = _select_backend(args.mode, args.api_base, autostart=not args.no_autostart)
         args.handler(backend, args)
         return 0
     except (RuntimeError, ApiUnavailableError) as exc:
