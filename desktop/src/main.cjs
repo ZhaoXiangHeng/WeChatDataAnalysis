@@ -3420,10 +3420,13 @@ async function ensureMainWindowReady() {
 
 async function main() {
   await app.whenReady();
-  if (app.isPackaged && process.platform === "win32") {
+  const allowNoNative = !["0", "false", "no", "off"].includes(
+    String(process.env.WECHAT_TOOL_ALLOW_NO_NATIVE ?? "1").trim().toLowerCase()
+  );
+  if (app.isPackaged && process.platform === "win32" && !allowNoNative) {
     resolvePrivatePkiRuntime(process.resourcesPath);
   }
-  if (app.isPackaged && process.platform === "darwin") {
+  if (app.isPackaged && process.platform === "darwin" && !allowNoNative) {
     const evidence = ensureMacosPrivatePkiTrust({
       executablePath: process.execPath,
       resourcesPath: process.resourcesPath,
