@@ -165,7 +165,28 @@ def daemon_status(api_base: str) -> dict[str, Any]:
     }
 
 
-def daemon_start(api_base: str, *, wait_seconds: float = 30.0) -> dict[str, Any]:
+def _load_desktop_runtime_env(env: dict[str, str]) -> None:
+    """Inherit outputDir/dataDir from desktop-settings.json so CLI and UI share data."""
+    if sys.platform != "win32":
+        return
+    appdata = str(os.environ.get("APPDATA", "") or "").strip()
+    if not appdata:
+        return
+    data_dir = Path(appdata) / "wechat-data-analysis-desktop"
+    settings_path = data_dir / "desktop-settings.json"
+    if not env.get("WECHAT_TOOL_DATA_DIR") and data_dir.is_dir():
+        env["WECHAT_TOOL_DATA_DIR"] = str(data_dir)
+    if settings_path.is_file() and not env.get("WECHAT_TOOL_OUTPUT_DIR"):
+        try:
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+            out_dir = str((settings or {}).get("outputDir") or "").strip()
+            if out_dir and Path(out_dir).is_dir():
+                env["WECHAT_TOOL_OUTPUT_DIR"] = out_dir
+        except Exception:
+            pass
+
+
+def daemon_start(api_base: str, *, wait_seconds: float = 45.0) -> dict[str, Any]:
     api = ApiBackend(api_base)
     if api.is_available(probe_timeout=0.5):
         return {"status": "already_running", **daemon_status(api_base)}
@@ -182,15 +203,16 @@ def daemon_start(api_base: str, *, wait_seconds: float = 30.0) -> dict[str, Any]
     env.pop("WECHAT_TOOL_DESKTOP_PARENT_PID", None)
     env.setdefault("WECHAT_TOOL_ALLOW_NO_NATIVE", "1")
     env.setdefault("PYTHONIOENCODING", "utf-8")
+    _load_desktop_runtime_env(env)
 
     lf = log_file()
     lf.parent.mkdir(parents=True, exist_ok=True)
     log_handle = lf.open("ab")
     creationflags = 0
     if sys.platform == "win32":
+        # Avoid combining DETACHED_PROCESS with CREATE_NO_WINDOW (conflicting on Windows).
         creationflags = (
             getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            | getattr(subprocess, "DETACHED_PROCESS", 0)
             | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         )
     try:
@@ -202,7 +224,7 @@ def daemon_start(api_base: str, *, wait_seconds: float = 30.0) -> dict[str, Any]
             stdout=log_handle,
             stderr=log_handle,
             creationflags=creationflags,
-            close_fds=True,
+            close_fds=False,
         )
     finally:
         log_handle.close()
