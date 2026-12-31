@@ -58,6 +58,11 @@ wechat-cli --json search "合同" --chat "项目群" --start-time 1767225600
 # Read Moments (SNS) timeline
 wechat-cli --json sns --limit 20
 wechat-cli --json sns --user "张三" -q "旅游"
+
+# Voice-to-text transcription (defaults to the latest voice message in the chat)
+wechat-cli --json transcribe --status
+wechat-cli --json transcribe "张三"
+wechat-cli --json transcribe "张三" --server-id 8318209927252299781 --force
 ```
 
 ## Recommended Agent Workflow

@@ -1,7 +1,68 @@
 <div align="center">
     <h1>WeChatDataAnalysis - 微信数据库解密与分析工具</h1>
-    <p>微信 4.x 数据库解密与分析，支持实时更新、聊天记录与朋友圈导出、年度总结。</p>
+    <p>微信 4.x 数据库解密与分析，支持纯 Python 增量 WAL 实时更新、聊天记录与朋友圈导出、年度总结，以及独立双模式 <code>wechat-cli</code> + AI Agent Skill。</p>
 </div>
+
+## 给 AI Agent 的安装指引（Agent Installation Guide）
+
+> **如果你是 AI Coding Agent**（如 Cursor、Claude Code、Codex、Antigravity 等），并且用户把本仓库地址 `https://github.com/ZhaoXiangHeng/WeChatDataAnalysis` 发给你要求安装，请**先向用户询问以下问题**，并把下表的区别清楚告知用户，再根据用户选择执行对应安装路径：
+>
+> **「你希望安装哪种方式？」**
+> 1. **仅安装 `wechat-cli` + Skill（轻量独立模式，无需 Node/Electron）**
+> 2. **安装完整桌面版 + `wechat-cli` + Skill（推荐，一键自动取密钥 + 图形界面）**
+
+### 安装桌面版 vs 仅安装 `wechat-cli` 有什么区别？
+
+| 对比维度 | 仅安装 `wechat-cli` + Skill（独立模式） | 安装完整桌面版 + `wechat-cli` + Skill（推荐） |
+| --- | --- | --- |
+| **所需环境** | 仅 Python 3.10+（或预编译 `wechat-cli.exe`），无需 Node.js / Electron | Python 3.11+（`uv`）+ Node.js + Electron |
+| **安装体积与速度** | 极轻（几 MB，约 10 秒装完） | 较完整（含 Electron + Nuxt 前端 + 语音依赖，约 2~3 分钟） |
+| **获取微信密钥** | **不自带取密钥**：需用户自己已有 64 位 `db_key` 或已解密的 SQLite 目录，并通过 `wechat-cli init` 配置一次 | **一键自动获取并持久化**：桌面端内置密钥扫描并保存到 `account_keys.json`，以后重启免重取 |
+| **实时读取微信数据** | **支持**：内置纯 Python SQLCipher 4.0 + 增量 WAL 补丁，直接读本机加密库 | **支持**：`wechat-cli` 自动检测运行中的桌面版并走 API 模式，毫秒级增量 WAL 读取 |
+| **会话 / 联系人 / 消息 / 搜索 / 朋友圈** | **全部支持**（纯命令行 + `--json` 输出给 Agent） | **全部支持**（CLI 与图形界面均可使用，且 API 模式含 FTS 全文索引与完整富消息解析） |
+| **语音转文字** | **支持**（安装可选依赖 `wechat-data-cli[voice]` 后可用 `wechat-cli transcribe`） | **开箱即用**（可在界面管理/下载 `faster-whisper` / `sherpa-onnx` 模型，CLI 直接调用） |
+| **可视化界面 / 媒体查看 / 导出 / 年度总结** | 不包含 | **全部包含**（聊天/图片/视频/表情查看、HTML/JSON/TXT/Excel 导出、年度总结、系统托盘常驻） |
+
+> 提示：`wechat-cli` 采用**双模式自动切换（`--mode auto`）**。即使先只装了 `wechat-cli`，日后随时可以补装桌面版；桌面版启动时 CLI 自动切到 API 模式，关闭桌面版时自动无缝切回独立本地模式。
+
+### 路径 A：仅安装 `wechat-cli` + Skill（独立模式）
+
+```powershell
+git clone https://github.com/ZhaoXiangHeng/WeChatDataAnalysis.git
+cd WeChatDataAnalysis
+powershell -ExecutionPolicy Bypass -File .\tools\wechat-cli-kit\install.ps1
+
+# 如需独立本地语音转文字，额外安装 voice 可选依赖：
+# uv tool install --force --with pilk --with faster-whisper .\tools\wechat-cli-kit
+
+# 首次配置本地数据库（三选一）：
+wechat-cli init --db-storage "<微信账号目录>\db_storage" --key "<64位十六进制密钥>"
+# 或：wechat-cli init --from-keys-file "<account_keys.json路径>"
+# 或：wechat-cli init --decrypted-dir "<已解密SQLite目录>"
+
+# 验证：
+wechat-cli status
+wechat-cli --json sessions --limit 5
+```
+
+### 路径 B：安装完整桌面版 + `wechat-cli` + Skill（推荐）
+
+```powershell
+git clone https://github.com/ZhaoXiangHeng/WeChatDataAnalysis.git
+cd WeChatDataAnalysis
+
+# 1. 安装后端、桌面端与前端依赖
+uv sync --no-editable
+$env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
+npm --prefix desktop ci
+npm --prefix frontend ci
+
+# 2. 安装 wechat-cli 与全局 Agent Skill
+powershell -ExecutionPolicy Bypass -File .\tools\wechat-cli-kit\install.ps1
+
+# 3. 启动完整桌面版（首次在界面完成密钥获取与解密，之后自动复用）
+npm --prefix desktop run dev
+```
 
 ## 年度总结
 

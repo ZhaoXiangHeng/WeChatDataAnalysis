@@ -147,7 +147,7 @@ def _cmd_sessions(backend: ApiBackend | LocalBackend, args: argparse.Namespace) 
     for s in data.get("sessions") or []:
         uname = s.get("username") or ""
         name = s.get("displayName") or s.get("name") or uname
-        ts = _fmt_ts(s.get("lastTimestamp") or s.get("sortTimestamp"))
+        ts = _fmt_ts(s.get("lastTimestamp") or s.get("sortTimestamp") or s.get("lastMessageTime"))
         unread = int(s.get("unreadCount") or 0)
         unread_tag = f" [未读:{unread}]" if unread > 0 else ""
         preview = _one_line(s.get("lastMessage") or "", 80)
@@ -193,7 +193,10 @@ def _cmd_messages(backend: ApiBackend | LocalBackend, args: argparse.Namespace) 
         )
         rtype = str(m.get("renderType") or "text")
         content = m.get("content") or m.get("text") or m.get("title") or ""
-        if not content and rtype != "text":
+        transcript = str(m.get("voiceTranscript") or "").strip()
+        if rtype == "voice" and transcript:
+            content = f"[voice] {transcript}"
+        elif not content and rtype != "text":
             content = f"[{rtype}]"
         elif rtype not in {"text", ""}:
             content = f"[{rtype}] {content}"
@@ -249,6 +252,33 @@ def _cmd_sns(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> No
         media_count = len(post.get("media") or [])
         media_tag = f" [媒体:{media_count}]" if media_count else ""
         print(f"[{ts}] {author}{media_tag}: {content}")
+
+
+def _cmd_transcribe(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+    if args.status:
+        data = backend.voice_status()
+        if args.json:
+            _print_json(data)
+            return
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    if not args.chat:
+        raise RuntimeError("请提供会话名称/username（或加 `--status` 查看语音转文字引擎状态）。")
+    account = backend.resolve_account(args.account)
+    data = backend.transcribe_voice(
+        account,
+        args.chat,
+        server_id=args.server_id,
+        force=args.force,
+        source=args.source,
+    )
+    if args.json:
+        _print_json(data)
+        return
+    res = data.get("result") or {}
+    text = res.get("text") or res.get("transcript") or ""
+    ts = _fmt_ts(data.get("createTime"))
+    print(f"[{ts}] serverId={data.get('serverId')} ({data.get('mode')}): {text}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -325,6 +355,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_sns.add_argument("--limit", type=int, default=20)
     p_sns.add_argument("--offset", type=int, default=0)
     p_sns.set_defaults(handler=_cmd_sns)
+
+    p_transcribe = sub.add_parser("transcribe", help="将语音消息转为中文文字（默认转写该会话最新一条语音）")
+    p_transcribe.add_argument("chat", nargs="?", default=None, help="会话 username（wxid / 群ID）或备注/群名")
+    p_transcribe.add_argument("--server-id", type=int, default=None, help="指定语音消息的 serverId（省略则自动取最新一条语音）")
+    p_transcribe.add_argument("--force", action="store_true", help="忽略已有缓存强制重新识别")
+    p_transcribe.add_argument("--status", action="store_true", help="查看本地语音转文字引擎与模型状态")
+    p_transcribe.set_defaults(handler=_cmd_transcribe)
 
     return parser
 

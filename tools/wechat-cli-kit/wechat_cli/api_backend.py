@@ -48,6 +48,38 @@ class ApiBackend:
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise ApiUnavailableError(f"无法连接本地后端 {self.base_url}: {exc}") from exc
 
+    def _post(self, path: str, body: dict[str, Any], *, timeout: float | None = None) -> Any:
+        url = f"{self.base_url}{path}"
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            method="POST",
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with self._opener.open(req, timeout=timeout or max(self.timeout, 180.0)) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw) if raw.strip() else {}
+        except urllib.error.HTTPError as exc:
+            body_text = exc.read().decode("utf-8", errors="replace").strip()
+            detail = body_text
+            try:
+                parsed = json.loads(body_text)
+                d = parsed.get("detail")
+                if isinstance(d, dict):
+                    detail = str(d.get("message") or d.get("code") or body_text)
+                else:
+                    detail = str(d or parsed.get("message") or body_text)
+            except Exception:
+                pass
+            raise RuntimeError(f"API {path} 返回 HTTP {exc.code}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ApiUnavailableError(f"无法连接本地后端 {self.base_url}: {exc}") from exc
+
     def is_available(self, probe_timeout: float = 0.45) -> bool:
         try:
             data = self._get("/api/health", timeout=probe_timeout)
@@ -321,4 +353,55 @@ class ApiBackend:
             "account": account,
             "count": len(items),
             "timeline": items,
+        }
+
+    def voice_status(self) -> dict[str, Any]:
+        data = self._get("/api/chat/media/voice/transcription/status")
+        return {"mode": "api", **data}
+
+    def transcribe_voice(
+        self,
+        account: str,
+        chat: str,
+        *,
+        server_id: int | None = None,
+        force: bool = False,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        username = self.resolve_username(account, chat, source=source)
+        target_sid = int(server_id or 0)
+        picked_msg: dict[str, Any] | None = None
+        if target_sid <= 0:
+            res = self.list_messages(
+                account,
+                username,
+                limit=50,
+                order="desc",
+                render_types="voice",
+                source=source,
+            )
+            msgs = res.get("messages") or []
+            if not msgs:
+                raise RuntimeError(f"未在会话 {username} 最近消息中找到语音消息。")
+            picked_msg = msgs[0]
+            target_sid = int(picked_msg.get("serverId") or picked_msg.get("serverIdStr") or 0)
+            if target_sid <= 0:
+                raise RuntimeError("找到的语音消息缺少有效的 serverId，无法转写。")
+
+        data = self._post(
+            "/api/chat/media/voice/transcription",
+            {
+                "account": account,
+                "server_id": target_sid,
+                "force": bool(force),
+            },
+            timeout=300.0,
+        )
+        return {
+            "mode": "api",
+            "account": account,
+            "username": username,
+            "serverId": str(target_sid),
+            "createTime": (picked_msg or {}).get("createTime"),
+            "result": data,
         }

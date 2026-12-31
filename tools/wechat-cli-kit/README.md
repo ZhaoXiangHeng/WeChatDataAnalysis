@@ -52,7 +52,11 @@ wechat-cli --json contacts -q "张三"
 wechat-cli --json messages "张三" --limit 50
 wechat-cli --json search "关键词" --limit 20
 wechat-cli --json sns --limit 10
+wechat-cli --json transcribe --status
+wechat-cli --json transcribe "张三"
 ```
+
+> 如需在**不启动桌面版**的独立本地模式下使用语音转文字，可安装可选依赖：`uv tool install --force --with pilk --with faster-whisper .`（或 `pip install ".[voice]"`）。
 
 ## 3. 打包成免 Python 单文件 `.exe`（可选）
 

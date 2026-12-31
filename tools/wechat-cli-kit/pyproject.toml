@@ -9,6 +9,12 @@ dependencies = [
     "zstandard>=0.22.0",
 ]
 
+[project.optional-dependencies]
+voice = [
+    "pilk>=0.2.4",
+    "faster-whisper>=1.1.0",
+]
+
 [project.scripts]
 wechat-cli = "wechat_cli.cli:main"
 

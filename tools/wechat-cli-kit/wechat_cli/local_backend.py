@@ -545,3 +545,128 @@ class LocalBackend:
             "count": len(posts),
             "timeline": posts,
         }
+
+    def _media_dbs(self, entry: dict[str, Any]) -> list[tuple[Path, str]]:
+        out: list[tuple[Path, str]] = []
+        db_storage = str(entry.get("db_storage") or "").strip()
+        db_key = str(entry.get("db_key") or "").strip()
+        decrypted_dir = str(entry.get("decrypted_dir") or "").strip()
+        if db_storage:
+            mdir = Path(db_storage) / "media"
+            if mdir.is_dir():
+                out.extend(
+                    (p, db_key)
+                    for p in sorted(mdir.iterdir(), key=lambda x: x.name.lower())
+                    if p.is_file() and re.fullmatch(r"media(?:_\d+)?\.db", p.name, re.I)
+                )
+        if not out and decrypted_dir:
+            droot = Path(decrypted_dir)
+            if droot.is_dir():
+                out.extend(
+                    (p, "")
+                    for p in sorted(droot.iterdir(), key=lambda x: x.name.lower())
+                    if p.is_file() and re.fullmatch(r"media(?:_\d+)?\.db", p.name, re.I)
+                )
+        return out
+
+    def voice_status(self) -> dict[str, Any]:
+        has_pilk = False
+        has_whisper = False
+        try:
+            import pilk  # noqa: F401
+            has_pilk = True
+        except ImportError:
+            pass
+        try:
+            import faster_whisper  # noqa: F401
+            has_whisper = True
+        except ImportError:
+            pass
+        return {
+            "mode": "local",
+            "available": bool(has_pilk and has_whisper),
+            "pilkInstalled": has_pilk,
+            "fasterWhisperInstalled": has_whisper,
+            "hint": "" if (has_pilk and has_whisper) else "独立本地语音转写需要可选依赖：pip install 'wechat-data-cli[voice]'（或启动桌面版自动走 API 模式）。",
+        }
+
+    def transcribe_voice(
+        self,
+        account: str,
+        chat: str,
+        *,
+        server_id: int | None = None,
+        force: bool = False,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        import tempfile
+        import wave
+
+        st = self.voice_status()
+        if not st["available"]:
+            raise RuntimeError(st["hint"])
+
+        acc, entry = self._account_entry(account)
+        username = self.resolve_username(acc, chat, source=source)
+        target_sid = int(server_id or 0)
+        picked_msg: dict[str, Any] | None = None
+        if target_sid <= 0:
+            res = self.list_messages(acc, username, limit=50, order="desc", render_types="voice")
+            msgs = res.get("messages") or []
+            if not msgs:
+                raise RuntimeError(f"未在会话 {username} 最近消息中找到语音消息。")
+            picked_msg = msgs[0]
+            target_sid = int(picked_msg.get("id") or 0)
+
+        voice_blob: bytes | None = None
+        for db_path, key in self._media_dbs(entry):
+            try:
+                rows = query_sqlite(
+                    db_path,
+                    "SELECT voice_data FROM VoiceInfo WHERE svr_id = ? LIMIT 1",
+                    (target_sid,),
+                    key_hex=key,
+                )
+            except Exception:
+                continue
+            if rows and rows[0].get("voice_data"):
+                voice_blob = bytes(rows[0]["voice_data"])
+                break
+        if not voice_blob:
+            raise RuntimeError(f"在本地 media_*.db 中未找到 server_id={target_sid} 的语音数据。")
+
+        import pilk
+        from faster_whisper import WhisperModel
+
+        with tempfile.TemporaryDirectory(prefix="wechat-cli-voice-") as td:
+            silk_path = Path(td) / "voice.silk"
+            pcm_path = Path(td) / "voice.pcm"
+            wav_path = Path(td) / "voice.wav"
+            # Strip leading 0x02 byte if present in WeChat SILK payload.
+            raw = voice_blob[1:] if voice_blob[:1] == b"\x02" and voice_blob[1:10] == b"#!SILK_V3" else voice_blob
+            silk_path.write_bytes(raw)
+            pilk.decode(str(silk_path), str(pcm_path), pcm_rate=24000)
+            pcm_bytes = pcm_path.read_bytes()
+            with wave.open(str(wav_path), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(24000)
+                wf.writeframes(pcm_bytes)
+
+            model_name = "small"
+            model = WhisperModel(model_name, device="cpu", compute_type="int8")
+            segments, info = model.transcribe(str(wav_path), language="zh")
+            text = "".join(seg.text for seg in segments).strip()
+
+        return {
+            "mode": "local",
+            "account": acc,
+            "username": username,
+            "serverId": str(target_sid),
+            "createTime": (picked_msg or {}).get("createTime"),
+            "result": {
+                "text": text,
+                "language": getattr(info, "language", "zh"),
+                "model": model_name,
+            },
+        }
