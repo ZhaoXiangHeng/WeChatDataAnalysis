@@ -12,7 +12,7 @@ from typing import Any
 from . import __version__
 from .api_backend import ApiBackend, ApiUnavailableError
 from .daemon import daemon_start, daemon_status, daemon_stop, discover_backend_command
-from .updater import apply_update, check_for_update, cleanup_old_binary
+from .updater import apply_update, check_for_update, cleanup_old_binary, install_desktop_app
 
 
 def _default_api_base() -> str:
@@ -283,6 +283,19 @@ def _cmd_update(args: argparse.Namespace) -> None:
         )
 
 
+def _cmd_install_desktop(args: argparse.Namespace) -> None:
+    if not args.json:
+        print("正在从 GitHub Releases 下载最新 Windows 桌面版安装包...")
+    data = install_desktop_app(cleanup_standalone=args.cleanup)
+    if args.json:
+        _print_json(data)
+        return
+    print(f"已下载并启动安装向导：{data['installerPath']}")
+    if data.get("cleanedStandalonePath"):
+        print("已从用户 PATH 移除旧的独立 CLI 路径（装完桌面版后可手动删除 %LOCALAPPDATA%\\wechat-cli 释放空间）。")
+    print(data["nextStep"])
+
+
 def _cmd_keys(backend: ApiBackend, args: argparse.Namespace) -> None:
     account = backend.resolve_account(args.account)
     data = backend.get_keys(account)
@@ -419,6 +432,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_update.add_argument("--check", action="store_true", help="仅检查是否有新版本，不执行更新")
     p_update.add_argument("--force", action="store_true", help="即使当前已是最新版本也强制重新下载覆盖")
 
+    p_desktop = sub.add_parser("install-desktop", help="下载并启动最新 Windows 桌面版安装包（从 CLI 升级为完整 UI 版）")
+    p_desktop.add_argument("--cleanup", action="store_true", help="同时从用户 PATH 移除旧的独立 CLI 目录路径")
+
     sub.add_parser("health", help="检查后台服务状态").set_defaults(handler=_cmd_health)
     sub.add_parser("status", help="health 的别名").set_defaults(handler=_cmd_health)
     sub.add_parser("accounts", help="列出可用微信账号").set_defaults(handler=_cmd_accounts)
@@ -514,6 +530,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "update":
             _cmd_update(args)
+            return 0
+        if args.command == "install-desktop":
+            _cmd_install_desktop(args)
             return 0
         backend = _connect_backend(args.api_base, autostart=not args.no_autostart)
         args.handler(backend, args)

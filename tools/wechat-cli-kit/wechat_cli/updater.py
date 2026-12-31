@@ -187,3 +187,81 @@ def apply_update(*, force: bool = False, timeout: float = 180.0) -> dict[str, An
         "command": " ".join(cmd),
         **info,
     }
+
+
+def _remove_standalone_cli_from_user_path() -> bool:
+    if sys.platform != "win32":
+        return False
+    local_app = str(os.environ.get("LOCALAPPDATA", "") or "").strip()
+    if not local_app:
+        return False
+    standalone_bin = str(Path(local_app) / "wechat-cli" / "bin")
+    ps = (
+        f"$target = '{standalone_bin.replace(chr(39), chr(39) * 2)}'; "
+        "$p = [Environment]::GetEnvironmentVariable('Path', 'User'); "
+        "if ($p) { "
+        "$parts = $p -split ';' | Where-Object { $_ -ne '' -and $_.ToLower() -ne $target.ToLower() }; "
+        "[Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') }"
+    )
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        capture_output=True,
+        check=False,
+    )
+    return True
+
+
+def install_desktop_app(*, cleanup_standalone: bool = False, timeout: float = 600.0) -> dict[str, Any]:
+    """Download and launch the latest Windows desktop installer from GitHub Releases."""
+    if sys.platform != "win32":
+        raise RuntimeError("`install-desktop` 目前仅支持 Windows。")
+
+    repo = _update_repo()
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"wechat-cli/{__version__}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            release = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception as exc:
+        raise RuntimeError(f"获取最新桌面版 Release 失败：{exc}") from exc
+
+    tag = str(release.get("tag_name") or "").strip()
+    setup_name = ""
+    setup_url = ""
+    setup_size = 0
+    for asset in release.get("assets") or []:
+        name = str(asset.get("name") or "")
+        if name.lower().endswith("-setup.exe"):
+            setup_name = name
+            setup_url = str(asset.get("browser_download_url") or "")
+            setup_size = int(asset.get("size") or 0)
+            break
+    if not setup_url:
+        raise RuntimeError(f"Release {tag} 中未找到桌面版安装包 (*-Setup.exe)。")
+
+    dest = Path(tempfile.gettempdir()) / setup_name
+    dl_req = urllib.request.Request(setup_url, headers={"User-Agent": f"wechat-cli/{__version__}"})
+    with urllib.request.urlopen(dl_req, timeout=timeout) as resp, dest.open("wb") as out:
+        shutil.copyfileobj(resp, out, length=512 * 1024)
+
+    from .daemon import daemon_stop
+
+    daemon_stop()
+    cleaned_path = _remove_standalone_cli_from_user_path() if cleanup_standalone else False
+    os.startfile(str(dest))  # type: ignore[attr-defined]
+
+    return {
+        "status": "installer_launched",
+        "tagName": tag,
+        "installerName": setup_name,
+        "installerPath": str(dest),
+        "installerSize": setup_size,
+        "cleanedStandalonePath": cleaned_path,
+        "nextStep": "请在弹出的安装向导中完成安装并首次启动桌面版，桌面版会自动注册内置 wechat-cli 与 SKILL.md。",
+    }

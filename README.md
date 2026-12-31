@@ -92,6 +92,7 @@ wechat-cli --json export "张三" --format html
 wechat-cli daemon status          # 支持 start / stop / status
 wechat-cli update --check         # 检查新版本
 wechat-cli update                 # 一键原地更新 wechat-cli.exe 与 SKILL.md
+wechat-cli install-desktop --cleanup  # 从无界面 CLI 版一键下载升级为完整桌面版
 ```
 
 ---

@@ -48,9 +48,10 @@ wechat-cli --json payments --limit 20
 wechat-cli --json wrapped --meta
 wechat-cli --json export "张三" --format html
 
-# Self-update CLI + Skill from GitHub Releases
+# Self-update CLI + Skill, or upgrade from CLI-only to the full Desktop UI app
 wechat-cli --json update --check
 wechat-cli update
+wechat-cli install-desktop --cleanup
 ```
 
 ## Recommended Agent Workflow
