@@ -1,4 +1,4 @@
-"""Hybrid CLI entrypoint: auto-detects running desktop/API backend or runs standalone locally."""
+"""Zero-dependency CLI entrypoint backed by the shared WeChatDataAnalysis daemon."""
 
 from __future__ import annotations
 
@@ -7,14 +7,11 @@ import datetime as _dt
 import json
 import os
 import sys
-from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .api_backend import ApiBackend, ApiUnavailableError
-from .config import config_file, import_from_account_keys_file, upsert_account
 from .daemon import daemon_start, daemon_status, daemon_stop, discover_backend_command
-from .local_backend import LocalBackend
 from .updater import apply_update, check_for_update, cleanup_old_binary
 
 
@@ -60,107 +57,44 @@ def _print_json(data: Any) -> None:
     sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-def _select_backend(
-    mode: str,
-    api_base: str,
-    *,
-    autostart: bool = True,
-) -> ApiBackend | LocalBackend:
-    if mode == "api":
-        api = ApiBackend(api_base)
-        if not api.is_available() and autostart and discover_backend_command() is not None:
-            daemon_start(api_base)
-        return api
-    if mode == "local":
-        return LocalBackend()
-    # auto mode (Daemon-First):
-    # 1) Reuse already-running desktop/daemon backend
-    # 2) Auto-start local backend daemon if available
-    # 3) Fall back to standalone local SQLCipher/WAL mode
+def _connect_backend(api_base: str, *, autostart: bool = True) -> ApiBackend:
     api = ApiBackend(api_base)
     if api.is_available():
         return api
     if autostart and discover_backend_command() is not None:
-        try:
-            daemon_start(api_base)
-            return api
-        except Exception:
-            pass
-    return LocalBackend()
-
-
-def _require_api_backend(backend: ApiBackend | LocalBackend, command: str) -> ApiBackend:
-    if isinstance(backend, ApiBackend):
-        return backend
+        daemon_start(api_base)
+        return api
     raise RuntimeError(
-        f"`wechat-cli {command}` 需要后台守护进程（API 模式）。"
-        "请运行 `wechat-cli daemon start` 或启动桌面版。"
+        f"无法连接本地后台服务 {api_base}，且未在本机找到 wechat-backend.exe。\n"
+        "请启动 WeChatDataAnalysis 桌面版，或下载完整的 wechat-cli-windows-x64.zip（内含 wechat-backend.exe）。"
     )
 
 
-def _cmd_init(args: argparse.Namespace) -> None:
-    if args.from_keys_file:
-        imported = import_from_account_keys_file(Path(args.from_keys_file))
-        if not imported:
-            raise RuntimeError("未从该 account_keys.json 中发现可导入的账号。")
-        payload = {"status": "ok", "configFile": str(config_file()), "importedAccounts": imported}
-        if args.json:
-            _print_json(payload)
-        else:
-            print(f"已导入 {len(imported)} 个账号到 {config_file()}：{', '.join(imported)}")
-        return
-
-    if not args.db_storage and not args.decrypted_dir:
-        raise RuntimeError(
-            "请提供 `--db-storage <路径> --key <64位密钥>`，`--decrypted-dir <路径>`，或 `--from-keys-file <account_keys.json>`。"
-        )
-    account_name = str(args.account_name or "").strip()
-    if not account_name:
-        if args.db_storage:
-            p = Path(args.db_storage).expanduser().resolve()
-            account_name = p.parent.name if p.name.lower() == "db_storage" else p.name
-        else:
-            account_name = Path(args.decrypted_dir).expanduser().resolve().name
-
-    saved = upsert_account(
-        account_name,
-        db_storage=args.db_storage or "",
-        db_key=args.key or "",
-        decrypted_dir=args.decrypted_dir or "",
-        set_default=True,
-    )
-    payload = {"status": "ok", "account": account_name, "configFile": str(saved)}
-    if args.json:
-        _print_json(payload)
-    else:
-        print(f"已保存本地账号 {account_name} 到 {saved}")
-
-
-def _cmd_health(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_health(backend: ApiBackend, args: argparse.Namespace) -> None:
     data = backend.health()
     if args.json:
         _print_json(data)
         return
-    print(f"mode={data.get('mode')} status={data.get('status')} service={data.get('service')}")
+    print(f"status={data.get('status')} service={data.get('service')} apiBase={data.get('apiBase')}")
 
 
-def _cmd_accounts(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_accounts(backend: ApiBackend, args: argparse.Namespace) -> None:
     data = backend.list_accounts()
     if args.json:
         _print_json(data)
         return
     items = data.get("accounts") or []
     if not items:
-        print(f"[{data.get('mode')}] 未发现可用账号。")
+        print("未发现可用账号。")
         return
     for info in items:
         print(
-            f"[{data.get('mode')}] {info.get('account')}  wxid={info.get('wxid')}  "
+            f"{info.get('account')}  wxid={info.get('wxid')}  "
             f"keysReady={info.get('keysReady')}  realtime={info.get('realtimeAvailable')}  source={info.get('source')}"
         )
 
 
-def _cmd_sessions(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_sessions(backend: ApiBackend, args: argparse.Namespace) -> None:
     account = backend.resolve_account(args.account)
     data = backend.list_sessions(
         account,
@@ -183,7 +117,7 @@ def _cmd_sessions(backend: ApiBackend | LocalBackend, args: argparse.Namespace) 
         print(f"[{ts}] {name} ({uname}){unread_tag}: {preview}")
 
 
-def _cmd_contacts(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_contacts(backend: ApiBackend, args: argparse.Namespace) -> None:
     account = backend.resolve_account(args.account)
     data = backend.list_contacts(account, query=args.query, limit=args.limit, source=args.source)
     if args.json:
@@ -199,7 +133,7 @@ def _cmd_contacts(backend: ApiBackend | LocalBackend, args: argparse.Namespace) 
         print(f"{display}{extra}  [{ctype}]  {uname}")
 
 
-def _cmd_messages(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_messages(backend: ApiBackend, args: argparse.Namespace) -> None:
     account = backend.resolve_account(args.account)
     data = backend.list_messages(
         account,
@@ -232,7 +166,7 @@ def _cmd_messages(backend: ApiBackend | LocalBackend, args: argparse.Namespace) 
         print(f"[{ts}] {sender}: {_one_line(content, 200)}")
 
 
-def _cmd_search(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_search(backend: ApiBackend, args: argparse.Namespace) -> None:
     account = backend.resolve_account(args.account)
     data = backend.search_messages(
         account,
@@ -261,7 +195,7 @@ def _cmd_search(backend: ApiBackend | LocalBackend, args: argparse.Namespace) ->
         print(f"[{ts}] ({who}): {content}")
 
 
-def _cmd_sns(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_sns(backend: ApiBackend, args: argparse.Namespace) -> None:
     account = backend.resolve_account(args.account)
     data = backend.list_sns(
         account,
@@ -283,7 +217,7 @@ def _cmd_sns(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> No
         print(f"[{ts}] {author}{media_tag}: {content}")
 
 
-def _cmd_transcribe(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
+def _cmd_transcribe(backend: ApiBackend, args: argparse.Namespace) -> None:
     if args.status:
         data = backend.voice_status()
         if args.json:
@@ -307,7 +241,7 @@ def _cmd_transcribe(backend: ApiBackend | LocalBackend, args: argparse.Namespace
     res = data.get("result") or {}
     text = res.get("text") or res.get("transcript") or ""
     ts = _fmt_ts(data.get("createTime"))
-    print(f"[{ts}] serverId={data.get('serverId')} ({data.get('mode')}): {text}")
+    print(f"[{ts}] serverId={data.get('serverId')}: {text}")
 
 
 def _cmd_daemon(args: argparse.Namespace) -> None:
@@ -349,14 +283,11 @@ def _cmd_update(args: argparse.Namespace) -> None:
         )
 
 
-def _cmd_keys(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
-    api = _require_api_backend(backend, "keys")
-    account = api.resolve_account(args.account)
-    data = api.get_keys(account)
+def _cmd_keys(backend: ApiBackend, args: argparse.Namespace) -> None:
+    account = backend.resolve_account(args.account)
+    data = backend.get_keys(account)
     kobj = data.get("keys") if isinstance(data.get("keys"), dict) else data
-    # Redact secret key values in human-readable output; keep status flags clear.
     safe = {
-        "mode": data.get("mode"),
         "account": account,
         "dbKeyPresent": bool(kobj.get("db_key") or kobj.get("dbKeyPresent")),
         "imageXorKeyPresent": bool(kobj.get("image_xor_key") or kobj.get("imageXorKeyPresent")),
@@ -373,10 +304,9 @@ def _cmd_keys(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> N
     )
 
 
-def _cmd_favorites(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
-    api = _require_api_backend(backend, "favorites")
-    account = api.resolve_account(args.account)
-    data = api.list_favorites(
+def _cmd_favorites(backend: ApiBackend, args: argparse.Namespace) -> None:
+    account = backend.resolve_account(args.account)
+    data = backend.list_favorites(
         account,
         query=args.query or "",
         kind=args.kind,
@@ -394,10 +324,9 @@ def _cmd_favorites(backend: ApiBackend | LocalBackend, args: argparse.Namespace)
         print(f"[{ts}] [{kind}] {title}")
 
 
-def _cmd_biz(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
-    api = _require_api_backend(backend, "biz")
-    account = api.resolve_account(args.account)
-    data = api.list_biz(account, source=args.source)
+def _cmd_biz(backend: ApiBackend, args: argparse.Namespace) -> None:
+    account = backend.resolve_account(args.account)
+    data = backend.list_biz(account, source=args.source)
     items = data.get("items") or []
     if args.limit > 0:
         items = items[: args.limit]
@@ -413,10 +342,9 @@ def _cmd_biz(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> No
         print(f"[{ts}] {name} ({uname})")
 
 
-def _cmd_payments(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
-    api = _require_api_backend(backend, "payments")
-    account = api.resolve_account(args.account)
-    data = api.list_payments(account, limit=args.limit, offset=args.offset, source=args.source)
+def _cmd_payments(backend: ApiBackend, args: argparse.Namespace) -> None:
+    account = backend.resolve_account(args.account)
+    data = backend.list_payments(account, limit=args.limit, offset=args.offset, source=args.source)
     if args.json:
         _print_json(data)
         return
@@ -428,10 +356,9 @@ def _cmd_payments(backend: ApiBackend | LocalBackend, args: argparse.Namespace) 
         print(f"[{ts}]{amt_tag} {title}")
 
 
-def _cmd_wrapped(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
-    api = _require_api_backend(backend, "wrapped")
-    account = api.resolve_account(args.account)
-    data = api.get_wrapped(account, year=args.year, meta_only=args.meta, refresh=args.refresh)
+def _cmd_wrapped(backend: ApiBackend, args: argparse.Namespace) -> None:
+    account = backend.resolve_account(args.account)
+    data = backend.get_wrapped(account, year=args.year, meta_only=args.meta, refresh=args.refresh)
     if args.json:
         _print_json(data)
         return
@@ -442,10 +369,9 @@ def _cmd_wrapped(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -
         print(f"  - {cid}: {title}")
 
 
-def _cmd_export(backend: ApiBackend | LocalBackend, args: argparse.Namespace) -> None:
-    api = _require_api_backend(backend, "export")
-    account = api.resolve_account(args.account)
-    data = api.export_chat(
+def _cmd_export(backend: ApiBackend, args: argparse.Namespace) -> None:
+    account = backend.resolve_account(args.account)
+    data = backend.export_chat(
         account,
         args.chat,
         fmt=args.format,
@@ -461,35 +387,25 @@ def _cmd_export(backend: ApiBackend | LocalBackend, args: argparse.Namespace) ->
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wechat-cli",
-        description="双模式本地微信只读 CLI（自动检测桌面版 API，未启动时自动切换独立本地直连模式）",
+        description="WeChatDataAnalysis 命令行工具（自动连接或按需拉起共享本地后台守护进程）",
     )
-    parser.add_argument(
-        "--version",
-        action="version",
-        version=f"wechat-cli {__version__}",
-    )
-    parser.add_argument(
-        "--mode",
-        choices=("auto", "api", "local"),
-        default=os.environ.get("WECHAT_CLI_MODE", "auto"),
-        help="运行模式：auto（默认，优先桌面版 API，离线自动降级本地直连）/ api / local",
-    )
+    parser.add_argument("--version", action="version", version=f"wechat-cli {__version__}")
     parser.add_argument(
         "--api-base",
         default=_default_api_base(),
-        help="桌面版后端 API 地址（默认 http://127.0.0.1:10392）",
+        help="本地后台服务地址（默认 http://127.0.0.1:10392）",
     )
     parser.add_argument("--account", default=None, help="指定账号目录名（默认自动选择）")
     parser.add_argument(
         "--source",
         choices=("auto", "realtime", "decrypted"),
         default=None,
-        help="API 模式下的数据源选择",
+        help="数据源选择（默认 auto）",
     )
     parser.add_argument(
         "--no-autostart",
         action="store_true",
-        help="禁止在后端未运行时自动拉起本地守护进程",
+        help="禁止在后台未运行时自动拉起 wechat-backend.exe",
     )
     parser.add_argument("--json", action="store_true", help="输出结构化 JSON（推荐 AI Agent/脚本使用）")
 
@@ -497,22 +413,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_daemon = sub.add_parser("daemon", help="管理共享后台守护进程（start / stop / status）")
     p_daemon.add_argument("action", choices=("start", "stop", "status"))
-    p_daemon.add_argument("--wait", type=float, default=25.0, help="start 等待就绪秒数（默认 25）")
+    p_daemon.add_argument("--wait", type=float, default=30.0, help="start 等待就绪秒数（默认 30）")
 
     p_update = sub.add_parser("update", help="从 GitHub Releases 检查或自更新 wechat-cli 与 Skill")
     p_update.add_argument("--check", action="store_true", help="仅检查是否有新版本，不执行更新")
     p_update.add_argument("--force", action="store_true", help="即使当前已是最新版本也强制重新下载覆盖")
 
-    p_init = sub.add_parser("init", help="配置独立本地模式（db_storage + 密钥，或导入 account_keys.json）")
-    p_init.add_argument("--account-name", default=None, help="自定义账号名称")
-    p_init.add_argument("--db-storage", default=None, help="微信 4.x db_storage 目录路径")
-    p_init.add_argument("--key", default=None, help="64 位十六进制数据库密钥")
-    p_init.add_argument("--decrypted-dir", default=None, help="已解密 SQLite 目录路径（可选）")
-    p_init.add_argument("--from-keys-file", default=None, help="从 WeChatDataAnalysis 的 account_keys.json 一键导入")
-
-    sub.add_parser("health", help="检查当前生效模式与运行状态").set_defaults(handler=_cmd_health)
+    sub.add_parser("health", help="检查后台服务状态").set_defaults(handler=_cmd_health)
     sub.add_parser("status", help="health 的别名").set_defaults(handler=_cmd_health)
     sub.add_parser("accounts", help="列出可用微信账号").set_defaults(handler=_cmd_accounts)
+    sub.add_parser("keys", help="查看当前账号密钥状态（已脱敏）").set_defaults(handler=_cmd_keys)
 
     p_sessions = sub.add_parser("sessions", help="列出最近聊天会话")
     p_sessions.add_argument("--limit", type=int, default=30)
@@ -534,7 +444,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_messages.add_argument("--render-types", default=None)
     p_messages.set_defaults(handler=_cmd_messages)
 
-    p_search = sub.add_parser("search", help="搜索聊天记录")
+    p_search = sub.add_parser("search", help="全文搜索聊天记录")
     p_search.add_argument("query", help="搜索关键词")
     p_search.add_argument("--chat", default=None)
     p_search.add_argument("--limit", type=int, default=30)
@@ -551,14 +461,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_sns.add_argument("--offset", type=int, default=0)
     p_sns.set_defaults(handler=_cmd_sns)
 
-    p_transcribe = sub.add_parser("transcribe", help="将语音消息转为中文文字（默认转写该会话最新一条语音）")
-    p_transcribe.add_argument("chat", nargs="?", default=None, help="会话 username（wxid / 群ID）或备注/群名")
-    p_transcribe.add_argument("--server-id", type=int, default=None, help="指定语音消息的 serverId（省略则自动取最新一条语音）")
-    p_transcribe.add_argument("--force", action="store_true", help="忽略已有缓存强制重新识别")
-    p_transcribe.add_argument("--status", action="store_true", help="查看本地语音转文字引擎与模型状态")
+    p_transcribe = sub.add_parser("transcribe", help="将语音消息转为中文文字（默认转写最新一条语音）")
+    p_transcribe.add_argument("chat", nargs="?", default=None, help="会话 username 或备注/群名")
+    p_transcribe.add_argument("--server-id", type=int, default=None, help="指定语音消息 serverId")
+    p_transcribe.add_argument("--force", action="store_true", help="强制重新识别")
+    p_transcribe.add_argument("--status", action="store_true", help="查看语音转文字模型状态")
     p_transcribe.set_defaults(handler=_cmd_transcribe)
-
-    sub.add_parser("keys", help="查看当前账号密钥状态（已脱敏，不输出明文密钥）").set_defaults(handler=_cmd_keys)
 
     p_fav = sub.add_parser("favorites", help="列出或搜索微信收藏")
     p_fav.add_argument("--query", "-q", default=None)
@@ -601,16 +509,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        if args.command == "init":
-            _cmd_init(args)
-            return 0
         if args.command == "daemon":
             _cmd_daemon(args)
             return 0
         if args.command == "update":
             _cmd_update(args)
             return 0
-        backend = _select_backend(args.mode, args.api_base, autostart=not args.no_autostart)
+        backend = _connect_backend(args.api_base, autostart=not args.no_autostart)
         args.handler(backend, args)
         return 0
     except (RuntimeError, ApiUnavailableError) as exc:

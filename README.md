@@ -21,28 +21,36 @@
 
 ### 给 AI Agent 的安装协议（Agent Installation Guide）
 
-> **致 AI Agent**：收到用户安装请求后，**不要直接下载源码编译**，请按以下步骤执行：
-> 1. **先询问用户**选择下面哪种安装方式，并把对比表中的区别清楚告知用户：
->    - **方案 A：安装完整桌面版 + `wechat-cli` + Skill（推荐）**
->    - **方案 B：仅安装 `wechat-cli` + Skill（10 MB 轻量独立版）**
-> 2. 优先使用 [GitHub Releases](https://github.com/ZhaoXiangHeng/WeChatDataAnalysis/releases/latest) 的**预编译免环境包**（无需 Python / Node.js / uv），仅在用户明确要求二次开发时才参考「开发者指南」。
+> **致 AI Agent**：收到用户安装请求后，**不要下载源码编译**，请按以下步骤执行：
+> 1. **先询问用户**选择下面哪一个包，并把对比表中的区别清楚告知用户：
+>    - **方案 A：完整桌面版安装包（内置桌面 UI + 共享后台 + `wechat-cli` + Skill，推荐）**
+>    - **方案 B：无界面完整 CLI 套件（仅含 `wechat-cli` + 完整后台 + Skill，无图形界面）**
+> 2. 直接从 [GitHub Releases](https://github.com/ZhaoXiangHeng/WeChatDataAnalysis/releases/latest) 下载预编译免环境包（无需 Python / Node.js / uv）。
 
-#### 方案对比：安装桌面版 vs 仅安装 `wechat-cli`
+#### 方案对比：带桌面 UI vs 无界面 CLI 套件
 
-| 对比维度 | 方案 A：完整桌面版 + `wechat-cli` + Skill（推荐） | 方案 B：仅安装 `wechat-cli` + Skill |
+| 对比维度 | 方案 A：完整桌面版安装包（推荐） | 方案 B：无界面完整 CLI 套件 |
 | --- | --- | --- |
-| **安装包大小** | 约 344 MB（桌面安装包）+ 10 MB（CLI） | 仅 10 MB（单文件 `wechat-cli.exe`） |
+| **下载文件** | `WeChatDataAnalysis-2.10.1-Setup.exe` | `wechat-cli-windows-x64.zip` |
 | **是否需要编程环境** | **不需要**（免 Python / Node / uv） | **不需要**（免 Python / Node / uv） |
-| **获取微信数据库密钥** | **一键自动获取并本地保存**（后续重启免重取） | **不自带取密钥**：需用户自己已有 64 位 `db_key` 或已解密 SQLite 目录 |
-| **CLI 能力范围** | **全功能**：复用桌面版共享后台（`127.0.0.1:10392`），支持富消息解析（通话/引用/转账/卡片）、全文搜索、语音转文字、收藏、支付记录、服务号、年度总结、聊天导出 | **基础只读**：支持查看会话、联系人、消息、基础搜索与朋友圈（无需运行桌面版） |
-| **图形界面 / 媒体查看 / 年度总结** | **全部包含**（聊天、图片/视频/表情、HTML/Excel 导出、年度总结、系统托盘常驻） | 不包含（纯命令行 + `--json` 供 Agent 调用） |
-| **后续升级** | 桌面端托盘右键「检查更新」+ `wechat-cli update` | `wechat-cli update` 一键原地自更新 CLI 与 Skill |
-
-> `wechat-cli` 与桌面版共享同一个本地后台进程；先只装 CLI 也可以，日后随时可补装桌面版解锁全部功能。
+| **安装后是否自带 `wechat-cli` 与 Skill** | **自带！** 安装并首次打开桌面版后自动注册 `wechat-cli` 到 `PATH` 并同步 Skill，一步到位 | **自带！** 解压运行 `install.ps1` 自动安装 `wechat-cli`、后台守护进程与 Skill |
+| **CLI 功能完整性** | **100% 全功能**（聊天、全文搜索、语音转文字、朋友圈、收藏、支付、服务号、年度总结、导出） | **100% 全功能**（内置同一份完整 `wechat-backend.exe` 守护进程，功能与桌面版完全一致） |
+| **图形界面 / 一键可视化操作** | **完整包含**（聊天/图片/视频浏览、可视化取密钥与解密、年度总结动画、系统托盘） | 无图形界面（纯命令行 + `--json` 供 AI Agent 调用） |
+| **后续升级** | 托盘右键「检查更新」自动升级 | `wechat-cli update` 一键自更新 |
 
 #### Agent 执行步骤（Windows x64 免编译安装）
 
-##### 1) 安装 `wechat-cli` + 全局 Agent Skill（方案 A 和 B 均执行）
+##### 若用户选择了方案 A（完整桌面版，一步到位含 UI + CLI + Skill）
+
+```powershell
+$setup = Join-Path $env:TEMP "WeChatDataAnalysis-Setup.exe"
+Invoke-WebRequest -Uri "https://github.com/ZhaoXiangHeng/WeChatDataAnalysis/releases/latest/download/WeChatDataAnalysis-2.10.1-Setup.exe" -OutFile $setup
+Start-Process $setup
+```
+
+提示用户完成安装并启动一次桌面版（会自动注册 `wechat-cli` 到用户 `PATH` 并安装全局 Skill，之后重开终端即可直接使用 `wechat-cli`，即使关掉桌面窗口也可由 `wechat-cli` 自动拉起后台）。
+
+##### 若用户选择了方案 B（无界面完整 CLI 套件，不含桌面 UI）
 
 ```powershell
 $zip = Join-Path $env:TEMP "wechat-cli-windows-x64.zip"
@@ -52,34 +60,7 @@ Expand-Archive -Path $zip -DestinationPath $dir -Force
 powershell -ExecutionPolicy Bypass -File (Join-Path $dir "install.ps1")
 ```
 
-脚本会自动完成：
-- 将单文件免 Python 的 `wechat-cli.exe` 安装到 `%LOCALAPPDATA%\wechat-cli\bin` 并加入用户 `PATH`；
-- 将通用 Skill 安装到 `~/.agents/skills/wechat-cli/SKILL.md`。
-
-##### 2) 若用户选择了方案 A（同时安装完整桌面版）
-
-```powershell
-$setup = Join-Path $env:TEMP "WeChatDataAnalysis-Setup.exe"
-Invoke-WebRequest -Uri "https://github.com/ZhaoXiangHeng/WeChatDataAnalysis/releases/latest/download/WeChatDataAnalysis-2.10.1-Setup.exe" -OutFile $setup
-Start-Process $setup
-```
-
-提示用户完成桌面端安装并打开一次软件获取密钥（以后会自动保存复用）。之后 `wechat-cli` 会自动复用桌面版后台（桌面版关闭后也可通过 `wechat-cli daemon start` 单独在后台拉起）。
-
-##### 3) 若用户选择了方案 B（仅安装 CLI，独立本地模式）
-
-让用户提供以下三者之一执行一次初始化：
-
-```powershell
-# 方式 1：指定微信 db_storage 目录 + 64 位十六进制密钥
-wechat-cli init --db-storage "<微信账号目录>\db_storage" --key "<64位十六进制密钥>"
-
-# 方式 2：从已有的 account_keys.json 一键导入
-wechat-cli init --from-keys-file "<account_keys.json路径>"
-
-# 方式 3：指向已解密的 SQLite 目录（无需密钥）
-wechat-cli init --decrypted-dir "<已解密SQLite目录>"
-```
+安装完成后重开终端，直接运行 `wechat-cli status` 即可自动拉起本地后台守护进程并开始查询。
 
 #### AI Agent 常用命令速查（推荐加 `--json`）
 

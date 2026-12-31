@@ -1,19 +1,10 @@
 [project]
 name = "wechat-data-cli"
 version = "2.10.1"
-description = "Hybrid read-only CLI for local WeChat 4.x data (auto-detects WeChatDataAnalysis API or runs standalone via local SQLCipher/WAL)"
+description = "Zero-dependency read-only CLI for local WeChat 4.x data backed by the shared WeChatDataAnalysis daemon"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = [
-    "pycryptodome>=3.20.0",
-    "zstandard>=0.22.0",
-]
-
-[project.optional-dependencies]
-voice = [
-    "pilk>=0.2.4",
-    "faster-whisper>=1.1.0",
-]
+dependencies = []
 
 [project.scripts]
 wechat-cli = "wechat_cli.cli:main"

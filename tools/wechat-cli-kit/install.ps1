@@ -1,4 +1,4 @@
-﻿# One-click installer for wechat-cli + Agent Skill (Windows PowerShell)
+﻿# One-click installer for wechat-cli (with bundled daemon) + Agent Skill
 $ErrorActionPreference = "Stop"
 
 $KitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -7,13 +7,26 @@ $SkillTargets = @(
     (Join-Path $HOME ".agents\skills\wechat-cli")
 )
 
-Write-Host "=== 1/2 安装 wechat-cli 命令 ===" -ForegroundColor Cyan
+Write-Host "=== 1/2 安装 wechat-cli 与后台守护进程 ===" -ForegroundColor Cyan
 
 $BundledExe = Join-Path $KitDir "dist\wechat-cli.exe"
 if (Test-Path $BundledExe) {
     $BinDir = Join-Path $env:LOCALAPPDATA "wechat-cli\bin"
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     Copy-Item -Force $BundledExe (Join-Path $BinDir "wechat-cli.exe")
+
+    $BundledBackend = Join-Path $KitDir "dist\wechat-backend.exe"
+    if (Test-Path $BundledBackend) {
+        Copy-Item -Force $BundledBackend (Join-Path $BinDir "wechat-backend.exe")
+        Write-Host "已安装后台守护进程到: $BinDir\wechat-backend.exe" -ForegroundColor Green
+    }
+    $BundledNative = Join-Path $KitDir "dist\native"
+    if (Test-Path $BundledNative) {
+        $DstNative = Join-Path $BinDir "native"
+        if (Test-Path $DstNative) { Remove-Item -Recurse -Force $DstNative }
+        Copy-Item -Recurse -Force $BundledNative $DstNative
+    }
+
     $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if ($UserPath -notlike "*$BinDir*") {
         [Environment]::SetEnvironmentVariable("Path", "$UserPath;$BinDir", "User")

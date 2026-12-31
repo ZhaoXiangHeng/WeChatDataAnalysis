@@ -81,6 +81,10 @@
         "to": "backend"
       },
       {
+        "from": "resources/cli",
+        "to": "cli"
+      },
+      {
         "from": "resources/signing",
         "to": "signing",
         "filter": [

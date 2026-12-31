@@ -3280,7 +3280,44 @@ function registerWindowIpc() {
   });
 }
 
+function ensureBundledCliAndSkillInstalled() {
+  if (!app.isPackaged || process.platform !== "win32") return;
+  try {
+    const cliDir = path.join(process.resourcesPath, "cli");
+    const cliExe = path.join(cliDir, "wechat-cli.exe");
+    const skillSrc = path.join(cliDir, "SKILL.md");
+
+    if (fs.existsSync(skillSrc)) {
+      const skillDir = path.join(os.homedir(), ".agents", "skills", "wechat-cli");
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.copyFileSync(skillSrc, path.join(skillDir, "SKILL.md"));
+      logMain(`[main] synced bundled Skill to ${skillDir}`);
+    }
+
+    if (fs.existsSync(cliExe)) {
+      const psScript = [
+        `$dir = '${cliDir.replace(/'/g, "''")}'`,
+        "$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')",
+        "if (-not $userPath) { $userPath = '' }",
+        "$parts = $userPath -split ';' | Where-Object { $_ -ne '' }",
+        "if ($parts -notcontains $dir) {",
+        "  $next = ($parts + $dir) -join ';'",
+        "  [Environment]::SetEnvironmentVariable('Path', $next, 'User')",
+        "}",
+      ].join("; ");
+      spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psScript], {
+        windowsHide: true,
+        stdio: "ignore",
+      }).unref();
+      logMain(`[main] ensured bundled CLI directory in user PATH: ${cliDir}`);
+    }
+  } catch (err) {
+    logMain(`[main] failed to register bundled CLI/Skill: ${err?.message || err}`);
+  }
+}
+
 async function ensureBackendReadyWithFallback() {
+  ensureBundledCliAndSkillInstalled();
   // Daemon-First: if a healthy backend daemon is already running on the target port
   // (e.g., started by `wechat-cli daemon start`), reuse it instead of spawning a second one.
   try {

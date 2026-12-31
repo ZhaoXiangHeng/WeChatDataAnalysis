@@ -145,6 +145,21 @@ def apply_update(*, force: bool = False, timeout: float = 180.0) -> dict[str, An
             os.replace(current_exe, old_exe)
             shutil.copy2(new_exe, current_exe)
 
+            # Also update side-by-side wechat-backend.exe if packaged in the zip.
+            new_backend = extract_dir / "dist" / "wechat-backend.exe"
+            local_backend = current_exe.parent / "wechat-backend.exe"
+            if new_backend.is_file() and local_backend.is_file():
+                from .daemon import daemon_stop
+
+                daemon_stop()
+                shutil.copy2(new_backend, local_backend)
+                new_native = extract_dir / "dist" / "native"
+                if new_native.is_dir():
+                    dst_native = current_exe.parent / "native"
+                    if dst_native.exists():
+                        shutil.rmtree(dst_native, ignore_errors=True)
+                    shutil.copytree(new_native, dst_native)
+
             updated_skill = _sync_skill_file(extract_dir / "skills" / "wechat-cli" / "SKILL.md")
             return {
                 "status": "updated",

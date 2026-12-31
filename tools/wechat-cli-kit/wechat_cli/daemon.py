@@ -1,4 +1,4 @@
-"""Daemon lifecycle manager for shared WeChatDataAnalysis backend (Daemon-First)."""
+"""Daemon lifecycle manager for the shared WeChatDataAnalysis backend."""
 
 from __future__ import annotations
 
@@ -12,7 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from .api_backend import ApiBackend
-from .config import config_dir
+
+
+def config_dir() -> Path:
+    override = str(os.environ.get("WECHAT_CLI_HOME", "") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".wechat-cli"
 
 
 def pid_file() -> Path:
@@ -32,22 +38,25 @@ def discover_backend_command() -> tuple[list[str], Path] | None:
         if p.is_file():
             return [str(p)], p.parent
 
-    # 2. Next to the current frozen exe / script.
     candidates: list[Path] = []
     if getattr(sys, "frozen", False):
-        candidates.append(Path(sys.executable).resolve().parent / "wechat-backend.exe")
+        exe_dir = Path(sys.executable).resolve().parent
+        # Layout A: standalone CLI kit (wechat-cli.exe + wechat-backend.exe side by side)
+        candidates.append(exe_dir / "wechat-backend.exe")
+        # Layout B: bundled inside desktop app (resources/cli/wechat-cli.exe -> resources/backend/wechat-backend.exe)
+        candidates.append(exe_dir.parent / "backend" / "wechat-backend.exe")
     else:
         here = Path(__file__).resolve()
-        # tools/wechat-cli-kit/wechat_cli/daemon.py -> repo root is 3 levels up
         if len(here.parents) >= 4:
             repo_root = here.parents[3]
             candidates.append(repo_root / "desktop" / "resources" / "backend" / "wechat-backend.exe")
             candidates.append(repo_root / "main.py")
 
-    # 3. Standard Windows desktop installation paths.
+    # 3. Standard Windows installation directories.
     local_app = str(os.environ.get("LOCALAPPDATA", "") or "").strip()
     prog_files = str(os.environ.get("ProgramFiles", r"C:\Program Files") or r"C:\Program Files").strip()
     if local_app:
+        candidates.append(Path(local_app) / "wechat-cli" / "bin" / "wechat-backend.exe")
         candidates.append(
             Path(local_app) / "Programs" / "WeChatDataAnalysis" / "resources" / "backend" / "wechat-backend.exe"
         )
@@ -103,7 +112,7 @@ def daemon_status(api_base: str) -> dict[str, Any]:
     }
 
 
-def daemon_start(api_base: str, *, wait_seconds: float = 25.0) -> dict[str, Any]:
+def daemon_start(api_base: str, *, wait_seconds: float = 30.0) -> dict[str, Any]:
     api = ApiBackend(api_base)
     if api.is_available(probe_timeout=0.5):
         return {"status": "already_running", **daemon_status(api_base)}
@@ -111,7 +120,9 @@ def daemon_start(api_base: str, *, wait_seconds: float = 25.0) -> dict[str, Any]
     found = discover_backend_command()
     if found is None:
         raise RuntimeError(
-            "未在本机找到 wechat-backend.exe（可安装桌面版，或通过 WECHAT_TOOL_BACKEND_EXE 指定路径）。"
+            "未在本机找到 wechat-backend.exe。\n"
+            "请下载完整的 wechat-cli-windows-x64.zip 或安装 WeChatDataAnalysis 桌面版，"
+            "或通过环境变量 WECHAT_TOOL_BACKEND_EXE 指定路径。"
         )
     cmd, cwd = found
     env = dict(os.environ)
