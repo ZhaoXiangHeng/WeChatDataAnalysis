@@ -26,11 +26,7 @@
               <span class="afd-support afd-mono">支持 Windows · macOS · Linux · 不限制微信版本</span>
               <span class="afd-support afd-mono">macOS 100% 获取密钥 · 不用关闭 SIP</span>
             </div>
-            <p :id="descId" class="afd-desc">
-              {{ DEVELOPER_CONTACT_TITLE }}
-              <button type="button" class="afd-contact" @click="openDeveloperContact">{{ DEVELOPER_CONTACT_LABEL }}</button>
-              <button type="button" class="afd-contact" @click="openDeveloperGroup">{{ DEVELOPER_CONTACT_HINT }}</button>
-            </p>
+            <p :id="descId" class="afd-desc">当前为本地开源只读版本，以下为功能预览说明。</p>
             <button
               ref="closeBtn"
               type="button"
@@ -47,16 +43,7 @@
           </div>
 
           <footer class="afd-foot">
-            <p class="afd-foot__meta afd-mono">{{ PRO_TOTAL }} 项操作展示 · 媒体下载</p>
-            <div class="afd-foot__actions">
-              <span class="afd-mono">{{ DEVELOPER_CONTACT_TITLE }}</span>
-              <button type="button" class="afd-get afd-mono" @click="openDeveloperContact">
-                {{ DEVELOPER_CONTACT_LABEL }} <i aria-hidden="true">↗</i>
-              </button>
-              <button type="button" class="afd-get afd-mono" @click="openDeveloperGroup">
-                {{ DEVELOPER_CONTACT_HINT }} <i aria-hidden="true">↗</i>
-              </button>
-            </div>
+            <p class="afd-foot__meta afd-mono">{{ PRO_TOTAL }} 项功能预览</p>
           </footer>
         </section>
       </div>

@@ -90,20 +90,6 @@
         </div>
       </div>
 
-      <!-- Pro 入口：样子照官网开场主按钮「免费试用高级版」，点了在浏览器里打开官网 -->
-      <button
-        type="button"
-        class="sidebar-rail-action w-full h-[var(--sidebar-rail-step)] flex items-center justify-center cursor-pointer group"
-        title="Pro · 打开官网"
-        aria-label="Pro：在浏览器中打开官网"
-        @click="openOfficialSite"
-      >
-        <span class="pro-entry" aria-hidden="true">
-          <span class="pro-entry-face"></span>
-          <span class="pro-entry-label">Pro</span>
-        </span>
-      </button>
-
       <!-- Favorites -->
       <div
         class="sidebar-rail-action w-full h-[var(--sidebar-rail-step)] flex items-center justify-center cursor-pointer group"
@@ -526,9 +512,6 @@ const themeToggleTitle = computed(() => {
 })
 
 const { open: settingsDialogOpen, openDialog: openSettingsDialog } = useSettingsDialog()
-// 侧栏「Pro」打开官网：桌面端经主进程交给系统浏览器，网页端开新标签页
-const OFFICIAL_SITE_URL = 'https://wuuud.com/'
-const openOfficialSite = () => { void openMessageExternalUrl(OFFICIAL_SITE_URL) }
 const { getChatAccountInfo, deleteChatAccount } = useApi()
 
 const showGlobalExportEntry = true

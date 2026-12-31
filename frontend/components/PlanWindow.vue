@@ -15,10 +15,7 @@
         >
           <div class="pw-grain" aria-hidden="true" />
           <p class="pw-intro">
-            WxCDN 媒体下载服务 · 支持图片 / 视频 / 文件 / 语音<br>
-            {{ DEVELOPER_CONTACT_TITLE }}
-            <button type="button" class="pw-contact" @click="openDeveloperContact">{{ DEVELOPER_CONTACT_LABEL }}</button>
-            <button type="button" class="pw-contact" @click="openDeveloperGroup">{{ DEVELOPER_CONTACT_HINT }}</button>。
+            WxCDN 媒体下载服务 · 支持图片 / 视频 / 文件 / 语音
           </p>
           <nav class="pw-index" aria-label="版本">
             <button
