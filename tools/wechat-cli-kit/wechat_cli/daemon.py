@@ -29,6 +29,57 @@ def log_file() -> Path:
     return config_dir() / "daemon.log"
 
 
+def _discover_installed_desktop_backends() -> list[Path]:
+    """Query Windows Uninstall registry keys to locate custom desktop install dirs."""
+    if sys.platform != "win32":
+        return []
+    found: list[Path] = []
+    try:
+        import winreg
+    except ImportError:
+        return found
+
+    roots = [
+        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+    ]
+    for hive, subkey in roots:
+        try:
+            with winreg.OpenKey(hive, subkey) as key:
+                count = winreg.QueryInfoKey(key)[0]
+                for idx in range(count):
+                    try:
+                        child_name = winreg.EnumKey(key, idx)
+                        with winreg.OpenKey(key, child_name) as child:
+                            try:
+                                display_name = str(winreg.QueryValueEx(child, "DisplayName")[0] or "")
+                            except OSError:
+                                continue
+                            if "WeChatDataAnalysis" not in display_name:
+                                continue
+                            install_dir = ""
+                            try:
+                                install_dir = str(winreg.QueryValueEx(child, "InstallLocation")[0] or "").strip()
+                            except OSError:
+                                pass
+                            if not install_dir:
+                                try:
+                                    uninst = str(winreg.QueryValueEx(child, "UninstallString")[0] or "").strip()
+                                    if uninst:
+                                        uninst_exe = uninst.strip('"').split('"')[0]
+                                        install_dir = str(Path(uninst_exe).parent)
+                                except OSError:
+                                    pass
+                            if install_dir:
+                                found.append(Path(install_dir) / "resources" / "backend" / "wechat-backend.exe")
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return found
+
+
 def discover_backend_command() -> tuple[list[str], Path] | None:
     """Locate a local WeChatDataAnalysis backend executable or source entrypoint."""
     # 1. Explicit env override.
@@ -63,6 +114,8 @@ def discover_backend_command() -> tuple[list[str], Path] | None:
     candidates.append(
         Path(prog_files) / "WeChatDataAnalysis" / "resources" / "backend" / "wechat-backend.exe"
     )
+    # 4. Discover custom install locations from Windows registry (NSIS Uninstall entries).
+    candidates.extend(_discover_installed_desktop_backends())
 
     for cand in candidates:
         try:
